@@ -160,6 +160,10 @@
       </div>
       <div class="note-list" id="noteList"></div>
     </section>
+
+    <!-- 每日回顾（§2.11）：够旧的碎碎念里挑一条放在今天页尾，翻一翻才展开整批。
+         收在这一段里只是「可以看看」，不是今天的待办，也不催人点。 -->
+    <section class="zone recall" id="recallZone" hidden aria-label="以前的碎碎念"></section>
   </div>
 
   <div class="view" id="viewRecords" hidden>
@@ -176,6 +180,7 @@
       <div class="rec-meta">
         <span id="recCount"></span>
         <button class="text-btn" id="recClear" type="button" hidden>清除筛选</button>
+        <button class="text-btn" id="recReview" type="button">回顾</button>
         <button class="text-btn rec-export" id="recExport" type="button">导出</button>
       </div>
     </div>
@@ -275,6 +280,21 @@
         <button class="save" type="submit">保存到文件</button>
       </div>
     </form>
+  </div>
+
+  <!-- 回顾（§2.11）：从至少七天前的碎碎念里每天送几条，换一批往后翻一页；
+       往年今日只在真有同月同日的旧记录时出现；点标签关掉面板、回记录页按它筛。 -->
+  <div class="sheet review" id="reviewSheet" hidden>
+    <div class="sheet-body">
+      <div class="sheet-head">
+        <h3>回顾</h3>
+        <button class="text-btn" id="reviewAgain" type="button" hidden>换一批</button>
+        <button class="icon-btn" id="reviewClose" type="button" aria-label="关闭回顾">
+          <svg class="icon"><use href="#i-x"/></svg>
+        </button>
+      </div>
+      <div class="review-body" id="reviewBody"></div>
+    </div>
   </div>
 
   <!-- 同步（Phase 2d）：状态、账号、应用专用密码和自动同步都在这一张里。
@@ -409,6 +429,12 @@
         <p>也可以设成当天确认，适合散步、伸展这类当下就能知道结果的事。修改一条记录会保留原来的日期和时间。</p>
         <p>记录页的搜索按空格分词，几个词要同时命中；以 # 开头的词只查标签，不查正文。命中的字会标出来。搜索和筛选都不改变统计。</p>
         <p>记录页顶上偶尔会浮出一条「以前的一天」：从至少一周前的记录里按当天挑一条，同一天里始终是同一条。它只是回看，不催你做任何事；有搜索或标签筛选时不会出现。</p>
+      </section>
+
+      <section class="about-section" id="about-recall">
+        <h4>回顾碎碎念</h4>
+        <p>记录页的「回顾」把至少七天前的碎碎念挑几条出来：每天一批，同一天里翻到的始终是同一批，「换一批」往后翻一页；遇上往年同一天写下的记录，会另列一节「往年今日」。下面按标签列出还能往回翻的标签，点一个就回到记录页按它筛选。</p>
+        <p>今天页底部也会浮出其中一条「以前的碎碎念」，想看更多再点「翻一翻」。这些只是回看，不是待办；没有够七天的记录时，整块不会出现，也不会拿近几天的顶替。</p>
       </section>
 
       <section class="about-section" id="about-habits">
@@ -560,6 +586,7 @@
 <script src="manage.js"></script>
 <script src="views.js"></script>
 <script src="records.js"></script>
+<script src="review.js"></script>
 <script src="stats.js"></script>
 <script src="collapse.js"></script>
 <script src="autostart.js"></script>

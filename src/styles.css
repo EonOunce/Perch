@@ -1328,6 +1328,110 @@ input[type="range"]::-moz-range-thumb {
 
 .rec-memory .note-tags { margin-top: 5px; }
 
+/* --------------------------------------------------------------------------
+   回顾（§2.11）：一次送几条够旧的碎碎念，换一批往后翻。
+   -------------------------------------------------------------------------- */
+
+.review-block { margin-top: 11px; }
+
+.review-block:first-child { margin-top: 2px; }
+
+.review-block-head {
+  margin: 0;
+  font-size: var(--t-xs);
+  font-weight: 500;
+  letter-spacing: .06em;
+  color: var(--ink-soft);
+}
+
+.review-item {
+  padding: 6px 0 7px;
+  border-bottom: 1px solid var(--line);
+}
+
+.review-item:last-child { border-bottom: 0; }
+
+.review-item-head {
+  margin: 0;
+  font-size: var(--t-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+
+.review-item-text {
+  margin: 3px 0 0;
+  font-size: var(--t-md);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.review-item .note-tags { margin-top: 5px; }
+
+/* 面板里空间是竖着给的，标签换行铺开比横滑好找。 */
+.review-tags {
+  flex-wrap: wrap;
+  overflow: visible;
+  padding-top: 4px;
+}
+
+.review-empty {
+  margin: 4px 0 0;
+  font-size: var(--t-sm);
+  color: var(--ink-soft);
+}
+
+/* 今天页脚上的回顾卡：一条，三行以内；不是待办，没有计数与催促。 */
+.recall { margin-top: 16px; }
+
+.recall-card {
+  padding: 8px 11px 7px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper-deep);
+}
+
+.recall-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--t-xs);
+  letter-spacing: .06em;
+  color: var(--ink-soft);
+}
+
+.recall-date {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+.recall-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  margin: 4px 0 0;
+  font-size: var(--t-md);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.recall-card .note-tags { margin-top: 5px; }
+
+.recall-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 20px;
+  margin-top: 5px;
+}
+
+.recall-more { font-size: var(--t-xs); color: var(--ink-soft); }
+
 /* 就地确认：第一次点移除只把这一条换成一句话和两个动作。 */
 .rec-item.is-confirm {
   display: flex;
