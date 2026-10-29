@@ -1,0 +1,63 @@
+{
+  "name": "回顾选条",
+  "note": "每日回顾只由「今天 + 页码 + 记录 id」决定：同一天刷新、重启、两台设备数据相同时送到的都是同一批；换一批就是往后翻一页，池子够大时页与页不重复，页码超出池子就绕回来。至少七天前的记录才算回顾，七天整刚好算；墓碑记录永不回来；往年今日只认同一个月日、更早的年份，越近的年份排前面。sorted 断言里没有「最新」这类排序意图，顺序只是稳定的可复现顺序。",
+  "data": {
+    "schemaVersion": 1,
+    "deviceId": "dev-a",
+    "notes": [
+      { "id": "n_old_1", "createdAt": "2026-10-01T09:00:00.000+08:00", "localDate": "2026-10-01", "text": "n_old_1 的正文", "tags": [], "updatedAt": "2026-10-01T09:00:00.000+08:00" },
+      { "id": "n_old_2", "createdAt": "2026-10-02T09:00:00.000+08:00", "localDate": "2026-10-02", "text": "n_old_2 的正文", "tags": [], "updatedAt": "2026-10-02T09:00:00.000+08:00" },
+      { "id": "n_old_3", "createdAt": "2026-10-03T09:00:00.000+08:00", "localDate": "2026-10-03", "text": "n_old_3 的正文", "tags": [], "updatedAt": "2026-10-03T09:00:00.000+08:00" },
+      { "id": "n_old_4", "createdAt": "2026-10-04T09:00:00.000+08:00", "localDate": "2026-10-04", "text": "n_old_4 的正文", "tags": [], "updatedAt": "2026-10-04T09:00:00.000+08:00" },
+      { "id": "n_old_5", "createdAt": "2026-10-05T09:00:00.000+08:00", "localDate": "2026-10-05", "text": "n_old_5 的正文", "tags": [], "updatedAt": "2026-10-05T09:00:00.000+08:00" },
+      { "id": "n_old_6", "createdAt": "2026-10-06T09:00:00.000+08:00", "localDate": "2026-10-06", "text": "n_old_6 的正文", "tags": [], "updatedAt": "2026-10-06T09:00:00.000+08:00" },
+      { "id": "n_edge_7", "createdAt": "2026-10-29T09:00:00.000+08:00", "localDate": "2026-10-29", "text": "n_edge_7 的正文", "tags": [], "updatedAt": "2026-10-29T09:00:00.000+08:00" },
+      { "id": "n_fresh_2", "createdAt": "2026-11-03T09:00:00.000+08:00", "localDate": "2026-11-03", "text": "n_fresh_2 的正文", "tags": [], "updatedAt": "2026-11-03T09:00:00.000+08:00" },
+      { "id": "n_gone", "createdAt": "2026-09-20T09:00:00.000+08:00", "localDate": "2026-09-20", "text": "n_gone 的正文", "tags": [], "updatedAt": "2026-09-20T09:00:00.000+08:00" },
+      { "id": "y_2025", "createdAt": "2025-11-05T09:00:00.000+08:00", "localDate": "2025-11-05", "text": "y_2025 的正文", "tags": [], "updatedAt": "2025-11-05T09:00:00.000+08:00" },
+      { "id": "y_2024", "createdAt": "2024-11-05T09:00:00.000+08:00", "localDate": "2024-11-05", "text": "y_2024 的正文", "tags": [], "updatedAt": "2024-11-05T09:00:00.000+08:00" },
+      { "id": "y_other", "createdAt": "2025-11-06T09:00:00.000+08:00", "localDate": "2025-11-06", "text": "y_other 的正文", "tags": [], "updatedAt": "2025-11-06T09:00:00.000+08:00" }
+    ],
+    "tombstones": [
+      { "entityType": "note", "entityId": "n_gone", "deletedAt": "2026-10-31T10:00:00.000+08:00", "deletedBy": "dev-b" }
+    ]
+  },
+  "review": [
+    {
+      "label": "第一页：三天前的一批，顺序与写法无关",
+      "today": "2026-11-05",
+      "page": 0,
+      "count": 3,
+      "expectDailyIds": ["n_old_3", "n_old_2", "n_old_1"],
+      "expectOnThisDayIds": ["y_2025", "y_2024"]
+    },
+    {
+      "label": "换一批：与第一页不重复",
+      "today": "2026-11-05",
+      "page": 1,
+      "count": 3,
+      "expectDailyIds": ["n_old_6", "n_old_5", "n_old_4"]
+    },
+    {
+      "label": "页码超出池子：绕回开头接着给，不空手",
+      "today": "2026-11-05",
+      "page": 2,
+      "count": 3,
+      "expectDailyIds": ["y_2024", "y_2025", "n_edge_7"]
+    },
+    {
+      "label": "一次要十条：池子里只有这些（七天内的与删掉的不在里面）",
+      "today": "2026-11-05",
+      "page": 0,
+      "count": 10,
+      "expectDailyIds": ["n_old_3", "n_old_2", "n_old_1", "n_old_6", "n_old_5", "n_old_4", "y_2024", "y_2025", "n_edge_7", "y_other"]
+    },
+    {
+      "label": "换一天就换一批：选条只看今天",
+      "today": "2026-11-06",
+      "page": 0,
+      "count": 3,
+      "expectOnThisDayIds": ["y_other"]
+    }
+  ]
+}

@@ -11,7 +11,7 @@ use perch_core::date_boundary::{
     week_start, weekday_mon_first, DAY_START_HOUR,
 };
 use perch_core::model::{Data, GoalEntry, TargetMode};
-use perch_core::{goal, habits, merge};
+use perch_core::{goal, habits, merge, review};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -63,6 +63,8 @@ struct Vector {
     first_day: Vec<FirstDayCase>,
     #[serde(default)]
     push_goal: Vec<PushCase>,
+    #[serde(default)]
+    review: Vec<ReviewCase>,
     /// 认不出来的键收在这里，测试直接失败——静默忽略等于向量写错了也没人知道。
     #[serde(flatten)]
     unknown: BTreeMap<String, serde_json::Value>,
@@ -588,7 +590,50 @@ fn run(v: &Vector, file: &str) -> usize {
         );
         n += 1;
     }
+    for (i, c) in v.review.iter().enumerate() {
+        let data = v
+            .data
+            .as_ref()
+            .unwrap_or_else(|| panic!("{} 的 review 用例要有 data", ctx("review", i)));
+        if !c.expect_daily_ids.is_empty() {
+            let got: Vec<String> = review::daily_batch(data, &c.today, c.page, c.count)
+                .into_iter()
+                .map(|note| note.id)
+                .collect();
+            assert_eq!(got, c.expect_daily_ids, "{}", ctx("dailyBatch", i));
+            n += 1;
+        }
+        if !c.expect_on_this_day_ids.is_empty() {
+            let got: Vec<String> = review::on_this_day(data, &c.today)
+                .into_iter()
+                .map(|note| note.id)
+                .collect();
+            assert_eq!(got, c.expect_on_this_day_ids, "{}", ctx("onThisDay", i));
+            n += 1;
+        }
+    }
     n
+}
+
+/// 一条回顾用例：同一天、同一页必须挑到同一批（DESIGN §2.11）。
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewCase {
+    #[allow(dead_code)]
+    label: String,
+    today: String,
+    #[serde(default)]
+    page: u32,
+    #[serde(default = "default_review_count")]
+    count: usize,
+    #[serde(default)]
+    expect_daily_ids: Vec<String>,
+    #[serde(default)]
+    expect_on_this_day_ids: Vec<String>,
+}
+
+fn default_review_count() -> usize {
+    3
 }
 
 fn check_ids(section: &str, want: &[String], got: Vec<&perch_core::model::Habit>) -> usize {

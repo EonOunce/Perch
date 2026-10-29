@@ -15,8 +15,8 @@ use crate::date_boundary::{parse_date, parse_instant};
 use crate::habits::is_tombstoned;
 use crate::model::{Data, EntityType, Note};
 
-/// 「以前的一天」至少隔多少天才算：上周的记录在时间线第一屏就看得见，不算回顾。
-const MEMORY_MIN_DAYS: i64 = 7;
+/// 「以前的一天」与每日回顾至少隔多少天才算：上周的记录在时间线第一屏就看得见，不算回顾。
+pub(crate) const MEMORY_MIN_DAYS: i64 = 7;
 
 /// 时间线上的一条记录。`time_of_day` 是写下它的那一刻（几点几分），用来区分同一天的多条。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -276,7 +276,7 @@ fn merge(mut hits: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
 }
 
 /// FNV-1a：这里只要求「同一天一定得到同一个下标」，不用于安全用途。
-fn fnv1a(text: &str) -> u64 {
+pub(crate) fn fnv1a(text: &str) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in text.as_bytes() {
         hash ^= u64::from(*byte);
