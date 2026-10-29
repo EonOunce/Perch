@@ -532,6 +532,7 @@ fn main() {
             commands::mood_set,
             commands::note_add,
             commands::records_state,
+            commands::review_state,
             commands::note_update,
             commands::note_remove,
             commands::note_restore,

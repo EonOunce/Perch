@@ -6,7 +6,7 @@
 use perch_core::edit::{self, HabitEdit, NewHabit, Origin};
 use perch_core::habits::DayStatus;
 use perch_core::model::{CheckinStatus, ConfirmationTiming, EntityType, Habit, TargetMode};
-use perch_core::{date_boundary, goal, habits, records, stats as core_stats, Data};
+use perch_core::{date_boundary, goal, habits, records, review, stats as core_stats, Data};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -356,6 +356,44 @@ pub fn records_state(
     state: tauri::State<'_, SharedState>,
 ) -> Result<RecordsState, String> {
     state.with(|perch| Ok(build_records(perch, query.as_deref(), tag.as_deref())))
+}
+
+/// 回顾面板的一份快照（§2.11）。选条全在 `perch_core::review`，这里只读一次时钟与数据。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewState {
+    pub today: String,
+    /// 「换一批」翻到第几页；同一天同一页永远是同一批。
+    pub page: u32,
+    /// 今天送你的这几条。
+    pub daily: Vec<review::ReviewNote>,
+    /// 同月同日的往年记录；第一年用下来这里是空的，界面就不显示这一块。
+    pub on_this_day: Vec<review::ReviewNote>,
+    /// 按标签往回翻：标签与条数跟记录页同源。
+    pub tags: Vec<records::TagCount>,
+    /// 池子里一共多少条可回顾的记录，界面靠它决定「换一批」还翻不翻得动。
+    pub pool: usize,
+}
+
+#[tauri::command]
+pub fn review_state(
+    page: Option<u32>,
+    state: tauri::State<'_, SharedState>,
+) -> Result<ReviewState, String> {
+    state.with(|perch| Ok(build_review(perch, page.unwrap_or(0))))
+}
+
+fn build_review(perch: &Perch, page: u32) -> ReviewState {
+    let data = perch.data();
+    let today = clock::now().date();
+    ReviewState {
+        daily: review::daily_batch(data, &today, page, review::DAILY_COUNT),
+        on_this_day: review::on_this_day(data, &today),
+        tags: records::tag_counts(data),
+        pool: review::reviewable_count(data, &today),
+        today,
+        page,
+    }
 }
 
 /// 改一条记录的正文。标签跟着正文重解析，归属日不动（§2.5）。
@@ -1200,6 +1238,63 @@ mod tests {
         assert!(pro["diff"].is_null());
         assert!(pro.get("volatility").is_some());
         assert_eq!(pro["segments"].as_array().unwrap().len(), 0);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 回顾面板给前端的名字同样是契约：`src/review.js` 按 camelCase 读。
+    /// 顺带钉住「换一批真的换、太新的不进来、池子数说真话」这三件事。
+    #[test]
+    fn the_review_state_sends_older_notes_and_turns_the_page() {
+        use perch_core::date_boundary::add_days;
+        use perch_core::model::Note;
+
+        let (mut perch, dir) = temp_perch("review");
+        let today = clock::now().date();
+        perch
+            .commit(|data| {
+                for i in 0..6 {
+                    let day = add_days(&today, -30 - i).unwrap();
+                    data.notes.push(Note {
+                        id: format!("old{i}"),
+                        created_at: format!("{day}T09:00:00.000+08:00"),
+                        local_date: day.clone(),
+                        text: format!("第 {i} 条"),
+                        tags: Vec::new(),
+                        updated_at: format!("{day}T09:00:00.000+08:00"),
+                        conflict_of: None,
+                    });
+                }
+                let fresh = add_days(&today, -1).unwrap();
+                data.notes.push(Note {
+                    id: "fresh".to_string(),
+                    created_at: format!("{fresh}T09:00:00.000+08:00"),
+                    local_date: fresh.clone(),
+                    text: "昨天写的".to_string(),
+                    tags: Vec::new(),
+                    updated_at: format!("{fresh}T09:00:00.000+08:00"),
+                    conflict_of: None,
+                });
+                Ok(())
+            })
+            .unwrap();
+
+        let first = build_review(&perch, 0);
+        assert_eq!(first.pool, 6, "昨天写的不算回顾，池子只认够旧的六条");
+        assert_eq!(first.daily.len(), 3);
+        assert!(first.daily.iter().all(|n| n.id != "fresh"));
+
+        let second = build_review(&perch, 1);
+        let first_ids: Vec<&str> = first.daily.iter().map(|n| n.id.as_str()).collect();
+        assert!(
+            second.daily.iter().all(|n| !first_ids.contains(&n.id.as_str())),
+            "换一批不该又端回同一批"
+        );
+
+        // 字段名就是前端契约，序列化出来必须是 camelCase。
+        let json = serde_json::to_value(&first).unwrap();
+        assert!(json["onThisDay"].is_array());
+        assert!(json["daily"][0]["localDate"].is_string());
+        assert_eq!(json["page"], 0);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

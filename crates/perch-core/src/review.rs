@@ -11,6 +11,9 @@ use crate::habits::is_tombstoned;
 use crate::model::{Data, EntityType, Note};
 use crate::records::{fnv1a, MEMORY_MIN_DAYS};
 
+/// 每天送几条。个人工具里这是个看得见的默认值，不是「应该回顾几条」的建议（§2.11）。
+pub const DAILY_COUNT: usize = 3;
+
 /// 回顾里的一条碎碎念。只读展示，不带搜索命中区间这类状态。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -27,32 +30,36 @@ pub struct ReviewNote {
 /// 排序键只有「今天 + id」，所以结果与记录插入顺序、本机时区、同步合并顺序都无关。
 /// `page` 超出池子会绕回来，不会空手。
 pub fn daily_batch(data: &Data, today: &str, page: u32, count: usize) -> Vec<ReviewNote> {
-    let Some(today_days) = parse_date(today) else {
-        return Vec::new();
-    };
-    if count == 0 {
-        return Vec::new();
-    }
-    let mut pool: Vec<&Note> = data
-        .notes
-        .iter()
-        .filter(|note| !is_tombstoned(data, EntityType::Note, &note.id))
-        .filter(|note| {
-            parse_date(&note.local_date).is_some_and(|day| today_days - day >= MEMORY_MIN_DAYS)
-        })
-        .collect();
-    if pool.is_empty() {
-        return Vec::new();
-    }
-    let mut keyed: Vec<(u64, &Note)> = pool
-        .drain(..)
+    let mut keyed: Vec<(u64, &Note)> = pool(data, today)
+        .into_iter()
         .map(|note| (fnv1a(&format!("{today}:{}", note.id)), note))
         .collect();
+    if keyed.is_empty() || count == 0 {
+        return Vec::new();
+    }
     keyed.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.id.cmp(&b.1.id)));
     let len = keyed.len();
     let start = (page as usize).saturating_mul(count) % len;
     (0..count.min(len))
         .map(|k| view(keyed[(start + k) % len].1))
+        .collect()
+}
+
+/// 池子里有多少条可回顾的记录。界面靠它决定「换一批」还翻不翻得动。
+pub fn reviewable_count(data: &Data, today: &str) -> usize {
+    pool(data, today).len()
+}
+
+fn pool<'a>(data: &'a Data, today: &str) -> Vec<&'a Note> {
+    let Some(today_days) = parse_date(today) else {
+        return Vec::new();
+    };
+    data.notes
+        .iter()
+        .filter(|note| !is_tombstoned(data, EntityType::Note, &note.id))
+        .filter(|note| {
+            parse_date(&note.local_date).is_some_and(|day| today_days - day >= MEMORY_MIN_DAYS)
+        })
         .collect()
 }
 
@@ -202,6 +209,18 @@ mod tests {
         let today = "2026-11-01";
         assert!(daily_batch(&data_with(Vec::new()), today, 0, 3).is_empty());
         assert!(daily_batch(&data_with(old_pool()), "读不出来的日期", 0, 3).is_empty());
+    }
+
+    #[test]
+    fn the_reviewable_count_matches_the_pool() {
+        let today = "2026-11-01";
+        let data = data_with(vec![
+            note("fresh", "2026-10-30", "两天前"),
+            note("old1", "2026-10-20", "老了"),
+            note("old2", "2026-10-19", "也老了"),
+        ]);
+        assert_eq!(reviewable_count(&data, today), 2);
+        assert_eq!(daily_batch(&data, today, 0, 99).len(), 2);
     }
 
     #[test]
