@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>栖迟</title>
 <link rel="stylesheet" href="styles.css">
+<script src="theme.js"></script>
 </head>
 <body>
 <svg class="sprite" aria-hidden="true" focusable="false">
@@ -501,6 +502,17 @@
           <button class="zone-action restore-entry" id="aboutRestoreBackup" type="button">从备份恢复…</button>
           <button class="zone-action restore-entry" id="aboutRestoreFile" type="button">从文件恢复…</button>
         </p>
+      </section>
+
+      <!-- 外观（§2.12）：只有这一处入口；跟着系统还是自己定住，都只是本机设置。 -->
+      <section class="about-section" id="about-theme">
+        <h4>外观</h4>
+        <p>跟随系统时，Windows 切到深色就跟着变；也可以在这里定住一种。选择只存在这台电脑的 <code>settings.json</code> 里，不同步。</p>
+        <div class="seg theme-seg" id="themeSeg" role="group" aria-label="外观">
+          <button type="button" data-theme-choice="auto" class="is-on">跟随系统</button>
+          <button type="button" data-theme-choice="light">浅色</button>
+          <button type="button" data-theme-choice="dark">深色</button>
+        </div>
       </section>
 
       <section class="about-section" id="about-build">

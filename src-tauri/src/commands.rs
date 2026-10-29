@@ -783,6 +783,8 @@ pub struct PrefsView {
     pub autostart: bool,
     pub autostart_asked: bool,
     pub about_hinted: bool,
+    /// 外观：`auto` / `light` / `dark`（§2.12）。
+    pub theme: String,
 }
 
 #[tauri::command]
@@ -796,16 +798,22 @@ pub fn prefs_get(state: tauri::State<'_, SharedPrefs>) -> PrefsView {
                 autostart: settings.autostart,
                 autostart_asked: settings.autostart_asked,
                 about_hinted: settings.about_hinted,
+                theme: settings.theme.clone(),
             })
         })
-        // 设置读不出来时按默认值画：折叠展开、长条摊开、不自启、还没问过。
+        // 设置读不出来时按默认值画：折叠展开、长条摊开、不自启、还没问过、跟随系统。
         .unwrap_or(PrefsView {
             collapsed: false,
             strip_rows: true,
             autostart: false,
             autostart_asked: false,
             about_hinted: false,
+            theme: "auto".to_string(),
         })
+}
+
+fn is_known_theme(value: &str) -> bool {
+    matches!(value, "auto" | "light" | "dark")
 }
 
 /// 只写传进来的那几项：折叠与长条收起各自记住，互不覆盖。
@@ -814,6 +822,7 @@ pub fn prefs_set(
     collapsed: Option<bool>,
     strip_rows: Option<bool>,
     about_hinted: Option<bool>,
+    theme: Option<String>,
     state: tauri::State<'_, SharedPrefs>,
 ) -> Result<(), String> {
     state.with(|prefs| {
@@ -826,6 +835,11 @@ pub fn prefs_set(
             }
             if let Some(value) = about_hinted {
                 settings.about_hinted = value;
+            }
+            if let Some(value) = theme {
+                if is_known_theme(&value) {
+                    settings.theme = value;
+                }
             }
         })
     })
@@ -1156,8 +1170,8 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// 前端读的是 `prefs.collapsed`、`prefs.stripRows`、`prefs.autostartAsked`、`prefs.aboutHinted`
-    /// （collapse.js 开机流程、autostart.js 首启问答、about.js 入口提示），
+    /// 前端读的是 `prefs.collapsed`、`prefs.stripRows`、`prefs.autostartAsked`、`prefs.aboutHinted`、
+    /// `prefs.theme`（collapse.js 开机流程、autostart.js 首启问答、about.js 入口提示、theme.js 外观），
     /// 字段名拼错不会编译报错，所以钉在这里。
     #[test]
     fn the_prefs_view_uses_the_field_names_the_scripts_read() {
@@ -1167,6 +1181,7 @@ mod tests {
             autostart: true,
             autostart_asked: false,
             about_hinted: true,
+            theme: "dark".to_string(),
         })
         .unwrap();
         assert_eq!(json["collapsed"], true);
@@ -1174,6 +1189,15 @@ mod tests {
         assert_eq!(json["autostart"], true);
         assert_eq!(json["autostartAsked"], false);
         assert_eq!(json["aboutHinted"], true);
+        assert_eq!(json["theme"], "dark");
+    }
+
+    /// 外观默认跟随系统；只有三个说得出名字的值能写进去，别的一律不落盘（§2.12）。
+    #[test]
+    fn only_the_three_appearance_choices_are_stored() {
+        assert_eq!(Settings::default().theme, "auto");
+        assert!(is_known_theme("auto") && is_known_theme("light") && is_known_theme("dark"));
+        assert!(!is_known_theme("Dark") && !is_known_theme("") && !is_known_theme("system"));
     }
 
     /// 全新安装必须还没提示过——§2.10 那句「首次打开只提示一次入口存在」的前提
@@ -1286,7 +1310,10 @@ mod tests {
         let second = build_review(&perch, 1);
         let first_ids: Vec<&str> = first.daily.iter().map(|n| n.id.as_str()).collect();
         assert!(
-            second.daily.iter().all(|n| !first_ids.contains(&n.id.as_str())),
+            second
+                .daily
+                .iter()
+                .all(|n| !first_ids.contains(&n.id.as_str())),
             "换一批不该又端回同一批"
         );
 

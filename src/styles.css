@@ -37,6 +37,78 @@
   --t-md: 14px;
   --t-lg: 17px;
   --t-xl: 22px;
+  /* 下面这些是随昼夜翻转的派生色。浅色这一份与原来的字面量逐字一致，
+     换成令牌只是为了给黑夜模式留一个改口的地方（§2.12）。 */
+  color-scheme: light;
+  --card-bg: linear-gradient(180deg, var(--paper) 0%, #f6f0e6 100%);
+  --card-inset: rgba(255, 255, 255, .86);
+  --float-shadow: 0 16px 38px rgba(48, 40, 29, .22);
+  --fade-bg: linear-gradient(180deg, rgba(246, 240, 230, 0) 0%, #f6f0e6 78%);
+  --day-head-bg: linear-gradient(180deg, rgba(248, 243, 233, .97) 62%, rgba(248, 243, 233, 0));
+  --scrim: rgba(63, 58, 51, .22);
+  --sage-line: rgba(126, 146, 120, .45);
+  --clay-line: rgba(132, 92, 68, .35);
+  --clay-line-strong: rgba(132, 92, 68, .4);
+  --clay-line-hover: rgba(132, 92, 68, .5);
+  --clay-underline: rgba(132, 92, 68, .45);
+  --mark-wash: rgba(189, 151, 95, .28);
+  --selection: rgba(151, 166, 137, .32);
+  --save-hover: #516349;
+  --shadow-soft: rgba(63, 58, 51, .32);
+  --shadow-chip: rgba(80, 69, 51, .18);
+  --noise-opacity: .38;
+  --kbd-wash: rgba(103, 90, 70, .05);
+}
+
+/* 黑夜模式（§2.12）：纸色翻成暖黑，墨色翻成米白；「deep」仍是强调面上压着的那个，
+   在暗色里它变浅、配的字变深，所以按钮、印章、toast 都不用单独再写一遍。 */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #23211d;
+  --paper-bright: #2b2924;
+  --paper-deep: #1b1a16;
+  --ink: #eae3d6;
+  --ink-soft: #b0a795;
+  --line: rgba(234, 227, 214, .13);
+  --line-strong: rgba(234, 227, 214, .22);
+  --sage: #93a78c;
+  --sage-deep: #a9bfa0;
+  --sage-wash: #2c322a;
+  --sage-wash-soft: rgba(147, 167, 140, .14);
+  --amber: #c9a670;
+  --amber-deep: #dcbd8b;
+  --amber-wash: #332c21;
+  --clay: #c19377;
+  --clay-deep: #e0b59c;
+  --clay-wash: #342a23;
+  --mist: #9daaac;
+  --mist-deep: #bcc8c9;
+  --mist-wash: #2a2f2f;
+  --mood-1: #93a7b1;
+  --mood-2: #a9b3b4;
+  --mood-3: #cbc2af;
+  --mood-4: #d0ac7c;
+  --mood-5: #c08e62;
+  --mood-track: linear-gradient(90deg, #a0b0b8 0%, #adb7b6 25%, #c9c0ad 50%, #d0b488 75%, #bd9668 100%);
+  --scrollbar: rgba(230, 222, 208, .22);
+  --card-bg: linear-gradient(180deg, #26241f 0%, #1f1d19 100%);
+  --card-inset: rgba(255, 255, 255, .07);
+  --float-shadow: 0 16px 38px rgba(0, 0, 0, .55);
+  --fade-bg: linear-gradient(180deg, rgba(35, 33, 29, 0) 0%, #23211d 78%);
+  --day-head-bg: linear-gradient(180deg, rgba(35, 33, 29, .97) 62%, rgba(35, 33, 29, 0));
+  --scrim: rgba(8, 7, 6, .52);
+  --sage-line: rgba(147, 167, 140, .45);
+  --clay-line: rgba(224, 181, 156, .3);
+  --clay-line-strong: rgba(224, 181, 156, .38);
+  --clay-line-hover: rgba(224, 181, 156, .5);
+  --clay-underline: rgba(224, 181, 156, .45);
+  --mark-wash: rgba(201, 166, 112, .26);
+  --selection: rgba(147, 167, 140, .3);
+  --save-hover: #b8c9af;
+  --shadow-soft: rgba(0, 0, 0, .55);
+  --shadow-chip: rgba(0, 0, 0, .45);
+  --noise-opacity: .16;
+  --kbd-wash: rgba(255, 255, 255, .06);
 }
 
 * { box-sizing: border-box; }
@@ -74,7 +146,7 @@ button:disabled { cursor: default; }
 
 input, textarea { outline: none; }
 
-::selection { background: rgba(151, 166, 137, .32); }
+::selection { background: var(--selection); }
 
 :focus-visible {
   outline: 2px solid var(--sage-deep);
@@ -115,8 +187,8 @@ input, textarea { outline: none; }
   flex-direction: column;
   border: 1px solid var(--line-strong);
   border-radius: 22px;
-  background: linear-gradient(180deg, var(--paper) 0%, #f6f0e6 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .86);
+  background: var(--card-bg);
+  box-shadow: inset 0 1px 0 var(--card-inset);
   overflow: hidden;
   isolation: isolate;
 }
@@ -127,7 +199,7 @@ input, textarea { outline: none; }
   inset: 0;
   pointer-events: none;
   background-image: var(--noise);
-  opacity: .38;
+  opacity: var(--noise-opacity);
   mix-blend-mode: soft-light;
 }
 
@@ -189,7 +261,7 @@ input, textarea { outline: none; }
   height: 26px;
   pointer-events: none;
   border-radius: 0 0 21px 21px;
-  background: linear-gradient(180deg, rgba(246, 240, 230, 0) 0%, #f6f0e6 78%);
+  background: var(--fade-bg);
   opacity: 0;
   transition: opacity 180ms ease;
 }
@@ -258,7 +330,7 @@ input, textarea { outline: none; }
 .banner {
   margin: 0 0 4px;
   padding: 8px 10px;
-  border: 1px solid rgba(132, 92, 68, .35);
+  border: 1px solid var(--clay-line);
   border-radius: 12px;
   background: var(--clay-wash);
   font-size: var(--t-sm);
@@ -499,7 +571,7 @@ input, textarea { outline: none; }
   color: var(--paper-bright);
 }
 
-.primary:hover { background: #516349; }
+.primary:hover { background: var(--save-hover); }
 
 /* --------------------------------------------------------------------------
    心情
@@ -567,7 +639,7 @@ input[type="range"]::-webkit-slider-thumb {
   border: 2px solid var(--paper-bright);
   border-radius: 50%;
   background: var(--mood-band-color);
-  box-shadow: 0 1px 3px rgba(63, 58, 51, .32);
+  box-shadow: 0 1px 3px var(--shadow-soft);
 }
 
 input[type="range"]::-moz-range-track {
@@ -638,7 +710,7 @@ input[type="range"]::-moz-range-thumb {
   color: var(--paper-bright);
 }
 
-.save:hover { background: #516349; }
+.save:hover { background: var(--save-hover); }
 
 .save:disabled {
   border-color: var(--line-strong);
@@ -702,7 +774,7 @@ input[type="range"]::-moz-range-thumb {
   z-index: 4;
   display: flex;
   align-items: flex-end;
-  background: rgba(63, 58, 51, .22);
+  background: var(--scrim);
 }
 
 .sheet-body {
@@ -950,7 +1022,7 @@ input[type="range"]::-moz-range-thumb {
 
 .icon-btn.is-danger:hover {
   color: var(--clay-deep);
-  border-color: rgba(132, 92, 68, .5);
+  border-color: var(--clay-line-hover);
   background: var(--clay-wash);
 }
 
@@ -984,7 +1056,7 @@ input[type="range"]::-moz-range-thumb {
 .mrow.is-confirm {
   grid-template-columns: 1fr auto;
   gap: 8px;
-  border-color: rgba(132, 92, 68, .4);
+  border-color: var(--clay-line-strong);
   background: var(--clay-wash);
 }
 
@@ -1082,7 +1154,7 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .search-box:focus-within {
-  border-color: rgba(126, 146, 120, .45);
+  border-color: var(--sage-line);
   box-shadow: 0 0 0 3px var(--sage-wash-soft);
 }
 
@@ -1133,7 +1205,7 @@ input[type="range"]::-moz-range-thumb {
 .filter-chip:hover { border-color: var(--line-strong); color: var(--ink); }
 
 .filter-chip.is-on {
-  border-color: rgba(126, 146, 120, .45);
+  border-color: var(--sage-line);
   background: var(--sage-wash);
   color: var(--sage-deep);
 }
@@ -1165,7 +1237,7 @@ input[type="range"]::-moz-range-thumb {
   gap: 8px;
   margin: 7px 14px 0;
   padding: 6px 10px;
-  border: 1px solid rgba(132, 92, 68, .35);
+  border: 1px solid var(--clay-line);
   border-radius: 12px;
   background: var(--clay-wash);
   font-size: var(--t-sm);
@@ -1183,7 +1255,7 @@ input[type="range"]::-moz-range-thumb {
   gap: 7px;
   margin: 0;
   padding: 10px 0 4px;
-  background: linear-gradient(180deg, rgba(248, 243, 233, .97) 62%, rgba(248, 243, 233, 0));
+  background: var(--day-head-bg);
   font-size: var(--t-sm);
   font-weight: 500;
   letter-spacing: .06em;
@@ -1265,12 +1337,12 @@ input[type="range"]::-moz-range-thumb {
 .rec-text mark {
   padding: 0 1px;
   border-radius: 3px;
-  background: rgba(189, 151, 95, .28);
+  background: var(--mark-wash);
   color: inherit;
 }
 
 .chip.is-hit {
-  border-color: rgba(126, 146, 120, .45);
+  border-color: var(--sage-line);
   background: var(--sage-wash);
   color: var(--sage-deep);
 }
@@ -1459,7 +1531,7 @@ input[type="range"]::-moz-range-thumb {
 
 .rec-item.is-confirm .text-btn {
   color: var(--clay-deep);
-  text-decoration-color: rgba(132, 92, 68, .45);
+  text-decoration-color: var(--clay-underline);
 }
 
 /* 记一条与编辑记录共用一张表单。 */
@@ -1543,7 +1615,7 @@ input[type="range"]::-moz-range-thumb {
 .range-btn:hover { border-color: var(--line-strong); color: var(--ink); }
 
 .range-btn.is-on {
-  border-color: rgba(126, 146, 120, .45);
+  border-color: var(--sage-line);
   background: var(--sage-wash);
   color: var(--sage-deep);
 }
@@ -1599,7 +1671,7 @@ input[type="range"]::-moz-range-thumb {
 .stat-error {
   margin: 7px 0 0;
   padding: 6px 9px;
-  border: 1px solid rgba(132, 92, 68, .35);
+  border: 1px solid var(--clay-line);
   border-radius: 10px;
   background: var(--clay-wash);
   font-size: var(--t-sm);
@@ -1800,7 +1872,7 @@ input[type="range"]::-moz-range-thumb {
   height: 12px;
   border-radius: 50%;
   background: var(--paper-bright);
-  box-shadow: 0 1px 2px rgba(80, 69, 51, .18);
+  box-shadow: 0 1px 2px var(--shadow-chip);
   transition: transform 160ms ease;
 }
 
@@ -2302,6 +2374,9 @@ input[type="range"]::-moz-range-thumb {
 
 .about-acts .zone-action { margin-left: 0; }
 
+/* 外观：三档分段按钮，别拉满整张面板的宽——它只回答一个问题（§2.12）。 */
+.theme-seg { max-width: 260px; margin-top: 8px; }
+
 /* --------------------------------------------------------------------------
    导出（Phase 3a）
    -------------------------------------------------------------------------- */
@@ -2529,7 +2604,7 @@ input[type="range"]::-moz-range-thumb {
   color: var(--paper-bright);
 }
 
-.restore-go:hover { background: #516349; }
+.restore-go:hover { background: var(--save-hover); }
 
 .restore-go:disabled {
   border-color: var(--line-strong);

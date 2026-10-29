@@ -45,6 +45,8 @@ pub struct Settings {
     pub morning_raise_date: Option<String>,
     /// 「关于栖迟」那个入口提示过一次没有（§2.10：只提示一次，不首启强弹）。
     pub about_hinted: bool,
+    /// 外观：`auto` 跟随系统，`light` / `dark` 由自己定住（§2.12）。本机设置，不同步。
+    pub theme: String,
     /// 自动同步开关。默认关：没登录、没联网也要能把卡片用完（§4.1）。
     pub sync_enabled: bool,
     /// 坚果云账号（邮箱）。不是秘密，可以留在这份设置里；应用专用密码走 DPAPI。
@@ -66,6 +68,7 @@ impl Default for Settings {
             morning_raise: true,
             morning_raise_date: None,
             about_hinted: false,
+            theme: "auto".to_string(),
             sync_enabled: false,
             sync_account: String::new(),
             sync_endpoint: DEFAULT_SYNC_ENDPOINT.to_string(),
