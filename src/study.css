@@ -1,0 +1,567 @@
+/* 学习计时（§15）：今天页一小块进度 + 一张四段面板。
+   环只表达“今天走了多少”，分类条按当天最大值归一；重叠与长时段留给次日复核。 */
+
+.study-head-note { font-variant-numeric: tabular-nums; }
+
+.study-card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--paper-bright);
+  text-align: left;
+  color: var(--ink);
+}
+
+.study-card:hover { border-color: var(--line-strong); }
+
+.study-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.study-total {
+  font-size: var(--t-md);
+  font-weight: 600;
+}
+
+.study-ring {
+  --p: 0;
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: conic-gradient(var(--sage-deep) calc(var(--p) * 1%), var(--paper-deep) 0);
+}
+
+.study-ring::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: var(--paper-bright);
+}
+
+.study-ring-num {
+  position: relative;
+  font-size: var(--t-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+
+.study-ring.is-big {
+  width: 86px;
+  height: 86px;
+}
+
+.study-ring.is-big::before { inset: 7px; }
+
+.study-ring.is-big .study-ring-num {
+  font-size: var(--t-md);
+  color: var(--ink);
+}
+
+.study-bar {
+  display: block;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--paper-deep);
+  overflow: hidden;
+}
+
+.study-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--sage);
+}
+
+.study-bar.is-big { height: 8px; }
+
+.study-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.study-cat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--t-xs);
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.study-cat::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cat-color, var(--sage));
+}
+
+.study-live {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 6px;
+  padding: 2px;
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  font-size: var(--t-sm);
+  text-align: left;
+}
+
+.study-live-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--sage-deep);
+}
+
+/* 折叠态的主对象行：固定在日期栏和习惯行之间，长条收起时一起隐藏。 */
+.strip-live {
+  flex: none;
+  margin: 0 12px;
+  padding: 2px 0 4px;
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  font-size: var(--t-sm);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.strip:has(#stripRows[hidden]) #stripLive { display: none; }
+
+.study-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 7px;
+}.study-foot .text-btn { margin-right: auto; }
+
+.study-paper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.study-select {
+  min-height: 28px;
+  max-width: 100%;
+  padding: 2px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--paper-bright);
+  font-size: var(--t-sm);
+  color: var(--ink);
+}
+
+.study-error {
+  margin: 7px 0 0;
+  font-size: var(--t-sm);
+  line-height: 1.5;
+  color: var(--clay-deep);
+}
+
+.is-readonly .study-card,
+.is-readonly .study-paper {
+  pointer-events: none;
+  border-color: var(--line);
+  background: var(--paper-deep);
+  color: var(--ink-soft);
+}
+
+/* ---------- 面板 ---------- */
+
+.study-tabs {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 2px;
+  margin: 0 0 10px;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--sage-wash-soft);
+}
+
+.study-tabs button {
+  height: 28px;
+  border-radius: 8px;
+  font-size: var(--t-sm);
+  letter-spacing: .04em;
+  color: var(--ink-soft);
+  transition: background 160ms ease, color 160ms ease;
+}
+
+.study-tabs button:hover { color: var(--ink); }
+
+.study-tabs button.is-on {
+  background: var(--paper-bright);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.study-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.study-empty {
+  margin: 0;
+  font-size: var(--t-sm);
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+
+.study-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper-bright);
+}
+
+.study-big {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.study-big-text {
+  flex: 1;
+  font-size: var(--t-md);
+  line-height: 1.45;
+}
+
+/* 目标为 0 时环退化成总量条：在横排里要自己撑满，不然空 <i> 把宽度压成 0。 */
+.study-big .study-bar { flex: 1; }
+
+.study-cat-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.study-cat-row {
+  display: grid;
+  grid-template-columns: 68px 1fr 30px;
+  align-items: center;
+  gap: 8px;
+}
+
+.study-cat-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: var(--t-sm);
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.study-cat-name i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.study-cat-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--paper-deep);
+  overflow: hidden;
+}
+
+.study-cat-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.study-cat-min {
+  font-size: var(--t-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+  text-align: right;
+}
+
+/* 纸质 / 线下：一个下拉 + 一个开始，和纸上写“起”一样轻。 */
+.study-paper-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  font-size: var(--t-sm);
+  color: var(--ink-soft);
+}
+
+.study-paper-card.is-on {
+  border-color: var(--sage-line);
+  background: var(--sage-wash-soft);
+  color: var(--sage-deep);
+}
+
+.study-paper-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.study-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.study-session {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper-bright);
+}
+
+.study-session.is-off { opacity: .58; }
+
+.ss-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.ss-app {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-md);
+  font-weight: 600;
+}
+
+.ss-min {
+  flex: none;
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+
+.ss-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-size: var(--t-xs);
+  color: var(--ink-soft);
+}
+
+.ss-flag {
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper-deep);
+  line-height: 17px;
+  white-space: nowrap;
+}
+
+.ss-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.ss-actions .study-select {
+  max-width: 110px;
+  min-height: 26px;
+  font-size: var(--t-xs);
+}
+
+.ss-duration {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ss-duration input {
+  width: 72px;
+  padding: 4px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--paper);
+  font-size: var(--t-sm);
+}
+
+.ss-duration .choice { min-height: 26px; }
+
+.study-hint {
+  margin: 0;
+  font-size: var(--t-xs);
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+
+/* 待复核：一句话说清为什么问，下面列出那段与它的重叠对象。 */
+.study-review-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper-bright);
+}
+
+.study-review-q {
+  margin: 0;
+  font-size: var(--t-md);
+  line-height: 1.5;
+}
+
+.study-review-sessions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.study-review-sessions .study-session { background: var(--paper); }
+
+.study-review-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.study-review-foot .study-hint { margin-left: auto; }
+
+/* 规则：待归类在上，规则列表居中，加标题规则在下。 */
+.study-rules-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.study-subhead {
+  margin: 2px 0 0;
+  font-size: var(--t-md);
+  font-weight: 600;
+}
+
+.study-rule-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper-bright);
+}
+
+.study-rule-name {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--t-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.study-rule-sub {
+  overflow: hidden;
+  font-size: var(--t-xs);
+  color: var(--ink-soft);
+  text-overflow: ellipsis;
+}
+
+.study-rule-row .study-select { max-width: 104px; }
+
+.study-rule-del {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: none;
+  background: transparent;
+}
+
+.study-rule-form .field { margin-top: 0; }
+
+.study-rule-add { align-self: flex-start; min-height: 28px; }
+
+.study-goal {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.study-goal .field { margin-top: 0; }
+
+.study-goal-actions { display: flex; justify-content: flex-end; }
+
+.study-key {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.study-key-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.study-hold {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--t-sm);
+  color: var(--ink-soft);
+}
+
+.study-hold input {
+  width: 66px;
+  padding: 4px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--paper);
+  font-size: var(--t-sm);
+}
+
+.study-device {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}

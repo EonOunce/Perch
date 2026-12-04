@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>栖迟</title>
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="study.css">
 <script src="theme.js"></script>
 </head>
 <body>
@@ -96,6 +97,7 @@
         <svg class="icon"><use href="#i-chevron"/></svg>
       </button>
     </header>
+    <button class="strip-live" id="stripLive" type="button" hidden></button>
     <div class="strip-rows" id="stripRows"></div>
   </section>
 
@@ -152,6 +154,35 @@
         <span class="tag-preview" id="tagPreview" aria-live="polite"></span>
         <button class="save" id="noteSave" type="button" disabled>记下</button>
       </div>
+    </section>
+
+    <!-- 学习（§15.10）：自动记账的进度只在这里露一小块，展开学习面板才有时段与规则。
+         折叠态整块随今天视图收起，不额外占地方。 -->
+    <section class="zone study" id="studyZone" hidden>
+      <div class="zone-head">
+        <h2>学习</h2>
+        <span class="zone-note study-head-note" id="studyHeadNote"></span>
+      </div>
+      <button class="study-card" id="studyCard" type="button" aria-label="打开学习面板">
+        <span class="study-ring" id="studyRing"><span class="study-ring-num" id="studyPercent"></span></span>
+        <span class="study-main">
+          <span class="study-total" id="studyTotal">今天还没有学习记录</span>
+          <span class="study-bar" id="studyBar" hidden><i id="studyBarFill"></i></span>
+          <span class="study-cats" id="studyCats"></span>
+        </span>
+      </button>
+      <button class="study-live" id="studyLive" type="button" hidden>
+        <span class="study-live-dot" aria-hidden="true"></span>
+        <span id="studyLiveText"></span>
+      </button>
+      <div class="study-foot">
+        <button class="text-btn" id="studyReviewJump" type="button" hidden></button>
+        <span class="study-paper">
+          <select class="study-select" id="studyPaperCat" aria-label="纸质学习类别"></select>
+          <button class="choice" id="studyPaperBtn" type="button">纸质学习</button>
+        </span>
+      </div>
+      <p class="study-error" id="studyError" hidden></p>
     </section>
 
     <section class="zone">
@@ -590,6 +621,26 @@
     </form>
   </div>
 
+  <!-- 学习面板（§15.10）：四段——今日、待复核、规则、设置。
+       纸质学习与长按键都收在这里，今天页只留进度和一枚开始按钮。 -->
+  <div class="sheet study-sheet" id="studySheet" hidden>
+    <div class="sheet-body">
+      <div class="sheet-head">
+        <h3>学习</h3>
+        <button class="icon-btn" id="studyClose" type="button" aria-label="关闭学习面板">
+          <svg class="icon"><use href="#i-x"/></svg>
+        </button>
+      </div>
+      <div class="study-tabs" id="studyTabs" role="tablist" aria-label="学习面板">
+        <button class="is-on" type="button" role="tab" aria-selected="true" data-study-tab="today">今日</button>
+        <button type="button" role="tab" aria-selected="false" data-study-tab="review">待复核</button>
+        <button type="button" role="tab" aria-selected="false" data-study-tab="rules">规则</button>
+        <button type="button" role="tab" aria-selected="false" data-study-tab="goal">设置</button>
+      </div>
+      <div class="study-pane" id="studyPane"></div>
+    </div>
+  </div>
+
   <p class="toast" id="toast" aria-live="polite"></p>
 </main>
 
@@ -606,5 +657,6 @@
 <script src="sync.js"></script>
 <script src="export.js"></script>
 <script src="restore.js"></script>
+<script src="study.js"></script>
 </body>
 </html>
