@@ -53,6 +53,12 @@ pub struct Settings {
     pub sync_account: String,
     /// WebDAV 根地址。默认坚果云（[`DEFAULT_SYNC_ENDPOINT`]）；改它是为了本地桩。
     pub sync_endpoint: String,
+    /// 纸质学习的长按键虚拟键码。`0` 表示未设置、不装钩子（§15.7）。
+    pub study_longpress_vk: u32,
+    /// 长按达到多少毫秒算一次切换，默认 600。
+    pub study_longpress_hold_ms: u32,
+    /// 上次手动学习用的类别，下次从它开始；默认 `otherEnglish`（§15.5）。
+    pub study_manual_category: String,
 }
 
 impl Default for Settings {
@@ -72,6 +78,9 @@ impl Default for Settings {
             sync_enabled: false,
             sync_account: String::new(),
             sync_endpoint: DEFAULT_SYNC_ENDPOINT.to_string(),
+            study_longpress_vk: 0,
+            study_longpress_hold_ms: 600,
+            study_manual_category: "otherEnglish".to_string(),
         }
     }
 }

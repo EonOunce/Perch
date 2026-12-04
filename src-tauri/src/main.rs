@@ -18,6 +18,8 @@ mod quick;
 mod restore;
 mod shell;
 mod store;
+mod study;
+mod study_keys;
 mod sync;
 mod webdav;
 
@@ -561,6 +563,15 @@ fn main() {
             quick::quick_toggle,
             quick::quick_hide,
             quick::quick_save,
+            study::study_state,
+            study::study_live,
+            study::study_rule_set,
+            study::study_rule_remove,
+            study::study_goal_set,
+            study::study_session_update,
+            study::study_review_set,
+            study::study_manual_toggle,
+            study::study_longpress_set,
             sync::sync_status,
             sync::sync_now,
             sync::sync_settings,
@@ -602,6 +613,14 @@ fn main() {
             app.manage(store::SharedPrefs::new(prefs));
             // 同步状态（ETag、基线、失败计数）属于本机设置，不进 data.json、不参与同步（§4.4）。
             app.manage(sync::Syncer::load(store::app_root()?));
+            // 学习计时单独一份 study.json：安卓学习壳只认它，不必理解习惯与碎碎念（§15.2）。
+            {
+                let root = store::app_root()?;
+                let device = app
+                    .state::<store::SharedState>()
+                    .with(|perch| Ok(perch.device_id().to_string()))?;
+                app.manage(study::StudyState::load(root, device));
+            }
             // 恢复面板选中的那份快照暂存在内存里，等用户二次确认才落盘（§4.7）。
             app.manage(restore::RestoreStage::default());
             // 界面写下的新记录要叫醒同步线程；同步自己写回的合并结果不走这条钩子（store::apply_merged）。
@@ -652,6 +671,9 @@ fn main() {
             hotkey::spawn(app.handle().clone());
             // 同步的后台线程：不配也不会空转，它只是睡着等设置或手动请求（§4.3）。
             sync::spawn(app.handle());
+            // 学习计时：每 5 秒采一次前台，写 study.json；钩子只在设置过长按键时才装（§15.4、§15.7）。
+            study::spawn(app.handle().clone());
+            study_keys::spawn(app.handle().clone());
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -675,6 +697,9 @@ fn main() {
         }
         tauri::RunEvent::Exit => {
             flush_position(app);
+            if let Some(study) = app.try_state::<study::StudyState>() {
+                study.flush_for_exit();
+            }
             probe_log::note("[exit] 退出前还原窗口层级");
             unsafe {
                 desktop_layer::unembed();
