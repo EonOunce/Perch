@@ -16,6 +16,7 @@
 //! - [`merge`]：同步合并（LWW、墓碑、冲突副本），DESIGN §4.5
 //! - [`sync`]：一次同步的决策与 WebDAV 词汇（DESIGN §4），网络与磁盘由宿主注入
 //! - [`storage`]：`data.json` 原子写与滚动备份
+//! - [`study`]：学习计时的分类、按天拆分、并集与合并（DESIGN §15）
 
 pub mod date_boundary;
 pub mod edit;
@@ -28,6 +29,8 @@ pub mod records;
 pub mod review;
 pub mod stats;
 pub mod storage;
+pub mod study;
+pub mod study_storage;
 pub mod sync;
 
 pub use edit::{add_habit, set_checkin, EditError, NewHabit, Now};
@@ -36,3 +39,4 @@ pub use merge::{fingerprint, merge, unknown_schema};
 pub use model::{Data, SCHEMA_VERSION};
 pub use stats::{resolve_range, stats, Range, Stats};
 pub use storage::{StorageError, Store};
+pub use study_storage::StudyStore;

@@ -301,7 +301,7 @@ fn validate_snapshot(data: &Data, origin: &str) -> Result<(), StorageError> {
 }
 
 /// 同目录临时文件 → 落盘 → rename 覆盖。中途失败时原文件一个字节都没被动过。
-fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), StorageError> {
+pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), StorageError> {
     let dir = path
         .parent()
         .ok_or_else(|| StorageError::Io("数据文件路径没有父目录，无法安全写入".to_string()))?;
@@ -337,7 +337,7 @@ fn file_name(path: &Path) -> String {
         .to_string()
 }
 
-fn io_err(step: &str, path: &Path, e: std::io::Error) -> StorageError {
+pub(crate) fn io_err(step: &str, path: &Path, e: std::io::Error) -> StorageError {
     StorageError::Io(format!("{step} {path:?}: {e}"))
 }
 
