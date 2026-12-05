@@ -33,6 +33,33 @@ export interface StudyView {
   storageError?: string | null;
 }
 
+export interface AppMinutes {
+  appKey: string;
+  minutes: number;
+}
+
+export interface DayMinutes {
+  localDate: string;
+  totalMinutes: number;
+  activityMinutes: number;
+}
+
+export interface RangeSummary {
+  totalMinutes: number;
+  activityMinutes: number;
+  days: DayMinutes[];
+  categories: CategoryTotal[];
+  apps: AppMinutes[];
+  hours: number[];
+}
+
+export interface OverviewView {
+  today: string;
+  goalMinutes: number;
+  summary: RangeSummary;
+  storageError?: string | null;
+}
+
 export interface LiveView {
   appKey: string;
   appLabel: string;

@@ -545,16 +545,22 @@ pub struct AppMinutes {
 #[serde(rename_all = "camelCase")]
 pub struct DayMinutes {
     pub local_date: String,
-    /// 当天计入目标的并集；与总览里的分类小计不是同一口径。
+    /// 当天计入目标的并集（只算英语类别）。
     pub total_minutes: i64,
+    /// 当天全部非 `ignore` 计时的并集，应用与小时分布用这个口径。
+    pub activity_minutes: i64,
 }
 
-/// 日/周/月/年概览用的一段汇总。分类与总时长按天并集后再相加；
-/// 应用与小时分布按非 `ignore` 的实际区间并集，不会因为同时开着两个应用而翻倍。
+/// 日/周/月/年概览用的一段汇总。目标与分类按天并集后再相加；
+/// 活动总时长、应用与小时分布按非 `ignore` 的实际区间并集，不会因为同时开着
+/// 两个应用、或两段计时重叠而翻倍。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RangeSummary {
+    /// 计入目标（英语类别）的并集。
     pub total_minutes: i64,
+    /// 全部计时的并集，概览里的「应用使用时长」用这个。
+    pub activity_minutes: i64,
     pub days: Vec<DayMinutes>,
     pub categories: Vec<CategoryMinutes>,
     pub apps: Vec<AppMinutes>,
@@ -570,22 +576,8 @@ pub fn range_summary(
 ) -> RangeSummary {
     let dates = date_range(from, to).unwrap_or_default();
     let in_range: BTreeSet<&str> = dates.iter().map(String::as_str).collect();
-    let mut total_minutes = 0;
-    let mut days = Vec::with_capacity(dates.len());
-    let mut categories: BTreeMap<Category, i64> = BTreeMap::new();
-    for date in &dates {
-        let day = day_summary(data, date);
-        total_minutes += day.total_minutes;
-        for item in day.categories {
-            *categories.entry(item.category).or_default() += item.minutes;
-        }
-        days.push(DayMinutes {
-            local_date: date.clone(),
-            total_minutes: day.total_minutes,
-        });
-    }
-
     let mut app_intervals: BTreeMap<String, Vec<(i64, i64)>> = BTreeMap::new();
+    let mut activity_intervals: BTreeMap<&str, Vec<(i64, i64)>> = BTreeMap::new();
     let mut hour_intervals: Vec<Vec<(i64, i64)>> = vec![Vec::new(); 24];
     for session in &data.sessions {
         if !in_range.contains(session.local_date.as_str()) || session.category == Category::Ignore {
@@ -598,7 +590,32 @@ pub fn range_summary(
             .entry(session.app_key.clone())
             .or_default()
             .push(interval);
+        activity_intervals
+            .entry(session.local_date.as_str())
+            .or_default()
+            .push(interval);
         split_by_wall_hour(interval, offset_secs, &mut hour_intervals);
+    }
+
+    let mut total_minutes = 0;
+    let mut activity_minutes = 0;
+    let mut days = Vec::with_capacity(dates.len());
+    let mut categories: BTreeMap<Category, i64> = BTreeMap::new();
+    for date in &dates {
+        let day = day_summary(data, date);
+        let activity = round_minutes(union_ms(
+            activity_intervals.get(date.as_str()).map(Vec::as_slice).unwrap_or(&[]),
+        ));
+        total_minutes += day.total_minutes;
+        activity_minutes += activity;
+        for item in day.categories {
+            *categories.entry(item.category).or_default() += item.minutes;
+        }
+        days.push(DayMinutes {
+            local_date: date.clone(),
+            total_minutes: day.total_minutes,
+            activity_minutes: activity,
+        });
     }
 
     let mut apps: Vec<AppMinutes> = app_intervals
@@ -619,6 +636,7 @@ pub fn range_summary(
 
     RangeSummary {
         total_minutes,
+        activity_minutes,
         days,
         categories,
         apps,
@@ -1136,9 +1154,13 @@ mod tests {
         // 12-05 的目标类别并集 09:00–10:30 与 11:00–11:30 = 120 分钟；
         // 12-06 只有编程，不计目标。
         assert_eq!(summary.total_minutes, 120);
+        // 全部计时的并集把 12-06 的编程也算进来。
+        assert_eq!(summary.activity_minutes, 180);
         assert_eq!(summary.days.len(), 2);
         assert_eq!(summary.days[0].total_minutes, 120);
+        assert_eq!(summary.days[0].activity_minutes, 120);
         assert_eq!(summary.days[1].total_minutes, 0);
+        assert_eq!(summary.days[1].activity_minutes, 60);
 
         let minutes_of = |key: Category| {
             summary

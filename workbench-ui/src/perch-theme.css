@@ -778,6 +778,391 @@ button {
   border-radius: 999px;
 }
 
+/* 概览：日/周/月/年切换、小时分布、三环与应用详情 */
+
+.pw-ov-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pw-ov-tabs {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid rgb(var(--ptw-border));
+  border-radius: 12px;
+  background: rgb(var(--ptw-surface));
+}
+
+.pw-ov-tabs button {
+  padding: 7px 13px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: rgb(var(--ptw-text-2));
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.pw-ov-tabs button:hover {
+  background: rgb(var(--ptw-hover) / 0.7);
+}
+
+.pw-ov-tabs button.is-on {
+  background: rgb(var(--ptw-accent-soft));
+  color: rgb(var(--ptw-accent-ink));
+  font-weight: 600;
+}
+
+.pw-ov-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pw-ov-nav button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid rgb(var(--ptw-border));
+  border-radius: 9px;
+  background: rgb(var(--ptw-surface));
+  color: rgb(var(--ptw-text-2));
+}
+
+.pw-ov-nav button:hover {
+  background: rgb(var(--ptw-hover));
+  color: rgb(var(--ptw-fg));
+}
+
+.pw-ov-nav strong {
+  min-width: 132px;
+  padding: 0 6px;
+  color: rgb(var(--ptw-fg));
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.pw-ov-nav .pw-ov-today {
+  width: auto;
+  padding: 0 11px;
+  font-size: 12px;
+}
+
+.pw-usage-total {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.pw-usage-total strong {
+  font-family: var(--serif, "Palatino Linotype", Georgia, serif);
+  font-size: 27px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.pw-usage-total span {
+  color: rgb(var(--ptw-muted));
+  font-size: 11.5px;
+}
+
+.pw-hour {
+  min-width: 0;
+}
+
+.pw-hour-scale {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  color: rgb(var(--ptw-muted));
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pw-hour-bars {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  align-items: end;
+  gap: 3px;
+  height: 112px;
+  padding: 0 2px;
+  border-bottom: 1px solid rgb(var(--ptw-border) / 0.6);
+}
+
+.pw-hour-col {
+  display: flex;
+  align-items: flex-end;
+  height: 100%;
+}
+
+.pw-hour-col i {
+  display: block;
+  width: 100%;
+  min-height: 2px;
+  border-radius: 4px 4px 2px 2px;
+  background: rgb(var(--ptw-accent) / 0.72);
+  transition: background-color 0.15s ease;
+}
+
+.pw-hour-col:hover i {
+  background: rgb(var(--ptw-accent));
+}
+
+.pw-hour-labels {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: 3px;
+  margin-top: 5px;
+  color: rgb(var(--ptw-muted));
+  font-size: 9px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.pw-apps {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pw-apps li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 6px;
+  border-radius: 9px;
+}
+
+.pw-apps li + li {
+  border-top: 1px solid rgb(var(--ptw-border) / 0.55);
+}
+
+.pw-apps li:hover {
+  background: rgb(var(--ptw-hover) / 0.55);
+}
+
+.pw-app-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: rgb(var(--ptw-surface-2));
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.pw-app-icon img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: rgb(var(--ptw-surface));
+}
+
+.pw-app-body {
+  min-width: 0;
+}
+
+.pw-app-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pw-app-line strong {
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pw-app-line small {
+  flex: none;
+  color: rgb(var(--ptw-muted));
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pw-app-track {
+  height: 5px;
+  margin-top: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(var(--ptw-hover));
+}
+
+.pw-app-track i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+
+.pw-app-time {
+  color: rgb(var(--ptw-text-2));
+  font-size: 11.5px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.pw-rings {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.pw-rings-figure {
+  position: relative;
+  flex: none;
+  width: 205px;
+  height: 205px;
+}
+
+.pw-rings-figure svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.pw-rings-center {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 2px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.pw-rings-center strong {
+  font-family: var(--serif, "Palatino Linotype", Georgia, serif);
+  font-size: 23px;
+  font-weight: 600;
+}
+
+.pw-rings-center span {
+  color: rgb(var(--ptw-muted));
+  font-size: 10px;
+}
+
+.pw-rings-key {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 140px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pw-rings-key li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.pw-rings-key i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.pw-rings-key .is-inner {
+  background: rgb(var(--ptw-accent));
+}
+
+.pw-rings-key .is-middle {
+  background: rgb(var(--ptw-accent-2));
+}
+
+.pw-rings-key .is-outer {
+  background: rgb(var(--ptw-info));
+}
+
+.pw-rings-key small {
+  margin-left: auto;
+  color: rgb(var(--ptw-muted));
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.pw-days {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-gutter: stable;
+}
+
+.pw-day-row {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr) 50px;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 6px;
+  border-radius: 8px;
+}
+
+.pw-day-row.is-today {
+  background: rgb(var(--ptw-accent-soft));
+}
+
+.pw-day-label {
+  color: rgb(var(--ptw-text-2));
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.pw-day-label small {
+  margin-left: 4px;
+  color: rgb(var(--ptw-muted));
+  font-size: 10px;
+}
+
+.pw-day-track {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(var(--ptw-hover));
+}
+
+.pw-day-track i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: rgb(var(--ptw-accent));
+}
+
+.pw-day-num {
+  color: rgb(var(--ptw-text-2));
+  font-size: 10.5px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ── 设置 ─────────────────────────────────────────────────────────────── */
 
 .pw-settings-grid {
