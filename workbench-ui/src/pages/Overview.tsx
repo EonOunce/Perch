@@ -105,8 +105,16 @@ function shiftAnchor(mode: Mode, anchor: string, step: number): string {
   const date = parseDate(anchor);
   if (mode === 'day') return fmtDate(addDays(date, step));
   if (mode === 'week') return fmtDate(addDays(date, step * 7));
-  if (mode === 'month') return fmtDate(new Date(date.getFullYear(), date.getMonth() + step, date.getDate()));
-  return fmtDate(new Date(date.getFullYear() + step, date.getMonth(), date.getDate()));
+  if (mode === 'month') {
+    const target = new Date(date.getFullYear(), date.getMonth() + step, 1);
+    const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+    target.setDate(Math.min(date.getDate(), lastDay));
+    return fmtDate(target);
+  }
+  const target = new Date(date.getFullYear() + step, date.getMonth(), 1);
+  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+  target.setDate(Math.min(date.getDate(), lastDay));
+  return fmtDate(target);
 }
 
 function hours(minutes: number): string {
