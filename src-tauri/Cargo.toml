@@ -21,9 +21,11 @@ windows-sys = { version = "0.59", features = [
     "Win32_Graphics_Gdi",
     "Win32_Security_Cryptography",
     "Win32_Storage_Xps",
+    "Win32_Storage_FileSystem",
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",
     "Win32_System_Registry",
+    "Win32_System_StationsAndDesktops",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
     "Win32_System_Time",
@@ -39,3 +41,13 @@ windows-sys = { version = "0.59", features = [
 ureq = { version = "3.5.0", default-features = false, features = ["native-tls"] }
 # Basic 认证头用；ureq 已经间接依赖它，这里只是显式写出来。
 base64 = "0.23"
+# WASAPI 走 COM 的 `windows` 封装：windows-sys 没有 Core Audio 的接口定义。
+# 只取「默认输出设备有没有在出声」这一件事，不采集、不录音。
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_System_Com",
+] }
+# 应用图标转 PNG 缓存；png 已在 tauri 的依赖树里，版本与它一致。
+png = "0.18"

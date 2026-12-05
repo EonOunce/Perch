@@ -1,6 +1,8 @@
 // 自启项指向 debug 版时也不弹控制台；所有探针日志照旧写 spike.log。
 #![windows_subsystem = "windows"]
 
+mod apps;
+mod audio;
 mod autostart;
 mod capture;
 mod card_view;
@@ -13,6 +15,7 @@ mod hotkey;
 mod morning;
 mod pick;
 mod place;
+mod plan;
 mod probe_log;
 mod quick;
 mod restore;
@@ -22,6 +25,7 @@ mod study;
 mod study_keys;
 mod sync;
 mod webdav;
+mod workbench;
 
 use std::ffi::c_void;
 use std::sync::{Condvar, Mutex};
@@ -572,6 +576,15 @@ fn main() {
             study::study_review_set,
             study::study_manual_toggle,
             study::study_longpress_set,
+            study::study_apps_assign,
+            apps::study_apps,
+            plan::plan_board,
+            plan::plan_block_add,
+            plan::plan_block_update,
+            plan::plan_block_remove,
+            plan::plan_block_restore,
+            workbench::workbench_open,
+            workbench::workbench_close,
             sync::sync_status,
             sync::sync_now,
             sync::sync_settings,
@@ -620,6 +633,8 @@ fn main() {
                     .state::<store::SharedState>()
                     .with(|perch| Ok(perch.device_id().to_string()))?;
                 app.manage(study::StudyState::load(root, device));
+                apps::init(store::app_root()?, app.handle().clone());
+                app.manage(plan::PlanState::load(store::app_root()?));
             }
             // 恢复面板选中的那份快照暂存在内存里，等用户二次确认才落盘（§4.7）。
             app.manage(restore::RestoreStage::default());

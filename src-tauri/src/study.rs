@@ -17,8 +17,8 @@ use perch_core::date_boundary::{
 };
 use perch_core::study::{
     classify, day_summary, overlapping_ids, review_dates, review_need, session_minutes,
-    split_at_boundary, Category, DayReview, Goal, MatchKind, ReviewResolution, Rule, Session,
-    SessionFlag, SessionSource, SessionStatus, StudyData, LONG_SESSION_MS, SESSION_GAP_MS,
+    split_at_boundary, Category, DayReview, EndReason, Goal, MatchKind, ReviewResolution, Rule,
+    Session, SessionFlag, SessionSource, SessionStatus, StudyData, LONG_SESSION_MS, SESSION_GAP_MS,
 };
 use perch_core::{Now, StorageError, StudyStore};
 use serde::{Deserialize, Serialize};
@@ -33,6 +33,10 @@ const LOCAL_FILE: &str = "study-local.json";
 const IDLE_STOP_MS: u64 = 5 * 60_000;
 /// 未完成片段每 30 秒落一次检查点；崩溃最多丢半分钟。
 const CHECKPOINT_MS: i64 = 30_000;
+/// 两次采样隔这么久，说明电脑睡过/合过盖；不把这段空白补进会话。
+const SLEEP_GAP_MS: i64 = 2 * 60_000;
+/// 单段最多记 8 小时，到点自动切成两段；这是防跑飞，不是目标。
+const MAX_SESSION_MS: i64 = 8 * 3_600_000;
 /// 手动计时超过这个长度就标 `unclosed`，次日复核会问算到几点（§15.6）。
 const MANUAL_STALE_MS: i64 = 12 * 3_600_000;
 /// 手动/纸质会话不是某个应用，`app_key` 用这个占位；它不该出现在「待归类」里。
@@ -55,6 +59,8 @@ fn own_app_key() -> &'static str {
 pub struct Foreground {
     /// 已规范化的进程名（小写、去 `.exe`、去路径）。
     pub app_key: String,
+    /// 完整可执行文件路径，只用于取图标与版本信息，不进 session。
+    pub exe_path: Option<String>,
     /// 只在内存里用于标题规则；落盘前丢弃。
     pub title: Option<String>,
 }
@@ -104,7 +110,11 @@ pub fn foreground() -> Option<Foreground> {
         None
     };
 
-    Some(Foreground { app_key, title })
+    Some(Foreground {
+        app_key,
+        exe_path: Some(full),
+        title,
+    })
 }
 
 /// 距离最后一次键盘/鼠标输入的毫秒数。取不到按 0（当作正在使用）。
@@ -122,6 +132,23 @@ pub fn idle_ms() -> u64 {
     // dwTime 是 32 位 tick count；取低 32 位相减，49.7 天回绕也不会算成天文数字。
     let now = unsafe { GetTickCount64() } as u32;
     u64::from(now.wrapping_sub(info.dwTime))
+}
+
+/// 是否锁屏或停在安全桌面（UAC、Ctrl+Alt+Del）。
+///
+/// `OpenInputDesktop` 在普通桌面上能拿到句柄，锁屏时会被拒绝；这比等
+/// `WM_WTSSESSION_CHANGE` 少一个隐藏窗口，也覆盖了 UAC 桌面。
+pub fn is_locked() -> bool {
+    use windows_sys::Win32::System::StationsAndDesktops::{
+        CloseDesktop, OpenInputDesktop, DESKTOP_SWITCHDESKTOP,
+    };
+
+    let desktop = unsafe { OpenInputDesktop(0, 0, DESKTOP_SWITCHDESKTOP) };
+    if desktop.is_null() {
+        return true;
+    }
+    unsafe { CloseDesktop(desktop) };
+    false
 }
 
 // ── 本机检查点 ──────────────────────────────────────────────────────────────
@@ -189,6 +216,8 @@ struct Runtime {
     read_only: Option<String>,
     local: LocalState,
     last_checkpoint_ms: i64,
+    /// 最后一次「有人在」的时刻：键鼠输入，或系统有声音在放。
+    last_presence_ms: i64,
 }
 
 impl StudyState {
@@ -211,6 +240,7 @@ impl StudyState {
             read_only,
             local,
             last_checkpoint_ms: 0,
+            last_presence_ms: 0,
         };
         // 崩溃前还没关掉的片段补进数据；只读时不动任何文件。
         if rt.read_only.is_none() {
@@ -229,6 +259,7 @@ impl StudyState {
                     open.started_ms,
                     open.last_seen_ms.max(open.started_ms),
                     &flags,
+                    None,
                     &now,
                 )
             });
@@ -245,6 +276,7 @@ impl StudyState {
                         open.started_ms,
                         end,
                         &[SessionFlag::Unclosed],
+                        None,
                         &now,
                     );
                 }
@@ -266,32 +298,69 @@ impl StudyState {
     }
 
     /// 采集一拍。返回数据是否变了（界面据此刷新）。
-    fn tick(&self) -> bool {
+    fn tick(&self, audio_enabled: bool) -> bool {
         let now = clock::now();
         let fg = foreground();
+        if let Some(fg) = &fg {
+            crate::apps::observe(&fg.app_key, fg.exe_path.as_deref());
+        }
         let idle = idle_ms();
-        self.advance(now, fg, idle)
+        let audio = audio_enabled && crate::audio::output_active();
+        self.advance_full(now, fg, idle, audio, is_locked())
     }
 
-    /// 采集一拍的可测试版本：前台样本与空闲时长都由调用方给。
+    /// 采集一拍的可测试版本：前台样本、空闲时长与在座信号都由调用方给。
+    /// 真实采集每 5 秒一拍，这里也把上一拍当成 5 秒前，只有 `advance_full` 才模拟睡眠空档。
+    #[cfg(test)]
     fn advance(&self, now: Now, fg: Option<Foreground>, idle: u64) -> bool {
+        self.lock().local.last_sample_ms = now.instant_ms - 5_000;
+        self.advance_full(now, fg, idle, false, false)
+    }
+
+    fn advance_full(
+        &self,
+        now: Now,
+        fg: Option<Foreground>,
+        idle: u64,
+        audio: bool,
+        locked: bool,
+    ) -> bool {
         let mut rt = self.lock();
         if rt.read_only.is_some() {
             return false;
         }
+        let last_sample = rt.local.last_sample_ms;
+        let slept = last_sample > 0 && now.instant_ms - last_sample > SLEEP_GAP_MS;
         rt.local.last_sample_ms = rt.local.last_sample_ms.max(now.instant_ms);
 
+        let input_ms = now.instant_ms - idle as i64;
+        if rt.last_presence_ms == 0 {
+            rt.last_presence_ms = input_ms;
+        }
+        // 有声音在放就当「人在」；声音停了以后从最后一次声音或最后一次输入里取较晚的。
+        rt.last_presence_ms =
+            rt.last_presence_ms
+                .max(if audio { now.instant_ms } else { input_ms });
+
         let mut changed = false;
-        if idle >= IDLE_STOP_MS {
-            // 结束点取最后一次输入；如果输入早于片段开头，片段自然归零被丢掉。
-            let active_end = now.instant_ms - idle as i64;
-            changed |= rt.close_auto(active_end, &now);
+        if slept {
+            changed |= rt.close_auto(last_sample, &now, EndReason::Sleep);
+        }
+        if locked {
+            changed |= rt.close_auto(input_ms.min(now.instant_ms), &now, EndReason::Lock);
+            rt.checkpoint(now.instant_ms, false);
+            return changed;
+        }
+        if now.instant_ms - rt.last_presence_ms >= IDLE_STOP_MS as i64 {
+            // 结束点取最后一次在座；如果它早于片段开头，片段自然归零被丢掉。
+            let last_presence = rt.last_presence_ms;
+            changed |= rt.close_auto(last_presence, &now, EndReason::Idle);
             rt.checkpoint(now.instant_ms, false);
             return changed;
         }
 
         let Some(fg) = fg else {
-            changed |= rt.close_auto(now.instant_ms, &now);
+            changed |= rt.close_auto(now.instant_ms, &now, EndReason::AppSwitch);
             rt.checkpoint(now.instant_ms, false);
             return changed;
         };
@@ -299,7 +368,7 @@ impl StudyState {
         let hit = classify(&fg.app_key, fg.title.as_deref(), &rt.data.rules);
         let (category, rule_id, unknown) = match &hit {
             Some(hit) if hit.category == Category::Ignore => {
-                changed |= rt.close_auto(now.instant_ms, &now);
+                changed |= rt.close_auto(now.instant_ms, &now, EndReason::AppSwitch);
                 rt.checkpoint(now.instant_ms, false);
                 return changed;
             }
@@ -308,16 +377,40 @@ impl StudyState {
             None => (Category::Other, None, true),
         };
 
-        match rt.local.auto.as_mut() {
-            Some(open)
-                if open.app_key == fg.app_key
-                    && open.rule_id == rule_id
-                    && open.category == category =>
-            {
+        let continues = rt.local.auto.as_ref().is_some_and(|open| {
+            open.app_key == fg.app_key && open.rule_id == rule_id && open.category == category
+        });
+        if continues {
+            if let Some(open) = rt.local.auto.as_mut() {
                 open.last_seen_ms = now.instant_ms;
             }
-            _ => {
-                changed |= rt.close_auto(now.instant_ms, &now);
+        } else {
+            changed |= rt.close_auto(now.instant_ms, &now, EndReason::AppSwitch);
+            rt.local.auto = Some(OpenAuto {
+                app_key: fg.app_key.clone(),
+                rule_id: rule_id.clone(),
+                category,
+                started_ms: now.instant_ms,
+                last_seen_ms: now.instant_ms,
+                unknown,
+            });
+        }
+
+        // 到了 8 小时就把这一段封口，再在同一时刻续一条；时间不丢，只防止一段无限长。
+        let cap_due = rt
+            .local
+            .auto
+            .as_ref()
+            .is_some_and(|open| now.instant_ms - open.started_ms >= MAX_SESSION_MS);
+        if cap_due {
+            let cap_at = rt
+                .local
+                .auto
+                .as_ref()
+                .map_or(now.instant_ms, |open| open.started_ms + MAX_SESSION_MS);
+            changed |= rt.close_auto(cap_at, &now, EndReason::Cap);
+            // 只有封口成功（自动片段已被取走）才续；写盘失败时保留原片段，下一拍再试。
+            if rt.local.auto.is_none() {
                 rt.local.auto = Some(OpenAuto {
                     app_key: fg.app_key,
                     rule_id,
@@ -328,6 +421,7 @@ impl StudyState {
                 });
             }
         }
+
         rt.checkpoint(now.instant_ms, false);
         changed
     }
@@ -339,7 +433,7 @@ impl StudyState {
         if rt.read_only.is_some() {
             return;
         }
-        rt.close_auto(now.instant_ms, &now);
+        rt.close_auto(now.instant_ms, &now, EndReason::Quit);
         rt.checkpoint(now.instant_ms, true);
     }
 
@@ -354,6 +448,21 @@ impl StudyState {
         let now = clock::now();
         let rt = self.lock();
         rt.live_view(&now)
+    }
+
+    /// 应用台账用：`(app_key, 今天, 最近 N 天)`，含正在进行的自动会话。
+    pub(crate) fn app_totals(&self, days: i64) -> Vec<(String, i64, i64)> {
+        self.lock().app_totals(days)
+    }
+
+    /// 应用台账用：进程级规则的类别。
+    pub(crate) fn app_categories(&self) -> BTreeMap<String, String> {
+        self.lock().app_categories()
+    }
+
+    /// 只读借用会话数据（计划册算实际进度用），不克隆整个 `StudyData`。
+    pub(crate) fn with_data<R>(&self, f: impl FnOnce(&StudyData) -> R) -> R {
+        f(&self.lock().data)
     }
 
     fn toggle_manual(
@@ -401,6 +510,45 @@ impl StudyState {
                 *existing = next;
             }
             None => candidate.rules.push(rule),
+        }
+        rt.commit(candidate, &now)?;
+        Ok(rt.view(&now, prefs))
+    }
+
+    /// 一次给多个应用归类（台账里的批量操作）。每个应用一条进程规则，
+    /// 已存在的就地改类别，不重复插入。
+    fn assign_apps(
+        &self,
+        items: Vec<(String, String)>,
+        category: Category,
+        prefs: Option<&Settings>,
+    ) -> Result<StudyView, String> {
+        let now = clock::now();
+        let mut rt = self.lock();
+        let mut candidate = rt.data.clone();
+        for (app_key, label) in items {
+            if app_key.is_empty() {
+                continue;
+            }
+            let id = perch_core::study::rule_id(MatchKind::Process, &app_key);
+            match candidate.rules.iter_mut().find(|r| r.id == id) {
+                Some(existing) => {
+                    existing.category = category;
+                    existing.deleted_at = None;
+                    if !label.is_empty() {
+                        existing.label = label;
+                    }
+                    existing.updated_at = now.stamp();
+                }
+                None => candidate.rules.push(Rule::new(
+                    MatchKind::Process,
+                    &app_key,
+                    category,
+                    label,
+                    now.stamp(),
+                    rt.device_id.clone(),
+                )),
+            }
         }
         rt.commit(candidate, &now)?;
         Ok(rt.view(&now, prefs))
@@ -509,7 +657,7 @@ impl StudyState {
 
 impl Runtime {
     /// 把一段时刻拆成不跨日界的 session 并落盘。写失败时内存保持旧值。
-    fn close_auto(&mut self, end_ms: i64, now: &Now) -> bool {
+    fn close_auto(&mut self, end_ms: i64, now: &Now, reason: EndReason) -> bool {
         let Some(open) = self.local.auto.take() else {
             return false;
         };
@@ -529,6 +677,7 @@ impl Runtime {
             open.started_ms,
             end_ms.max(open.started_ms),
             &flags,
+            Some(reason),
             now,
         );
         if !changed {
@@ -579,6 +728,7 @@ impl Runtime {
             open.started_ms,
             now.instant_ms,
             &flags,
+            Some(EndReason::Manual),
             now,
         );
         if changed {
@@ -606,6 +756,7 @@ impl Runtime {
         start_ms: i64,
         end_ms: i64,
         flags: &[SessionFlag],
+        end_reason: Option<EndReason>,
         now: &Now,
     ) -> bool {
         push_segments(
@@ -618,6 +769,7 @@ impl Runtime {
             start_ms,
             end_ms,
             flags,
+            end_reason,
             now,
         )
     }
@@ -737,6 +889,7 @@ impl Runtime {
     fn live_view(&self, now: &Now) -> Option<LiveView> {
         if let Some(manual) = &self.local.manual {
             return Some(LiveView {
+                app_key: MANUAL_APP_KEY.to_string(),
                 app_label: "纸质学习".to_string(),
                 category: manual.category.as_str(),
                 minutes: minutes_since(manual.started_ms, now.instant_ms),
@@ -755,6 +908,7 @@ impl Runtime {
             _ => (open.app_key.clone(), true),
         };
         Some(LiveView {
+            app_key: open.app_key.clone(),
             app_label,
             category: open.category.as_str(),
             minutes: minutes_since(open.started_ms, now.instant_ms),
@@ -823,8 +977,60 @@ impl Runtime {
             source: source_text(session.source),
             counted_minutes: session.counted_minutes,
             flags: session.flags.iter().map(|flag| flag_text(*flag)).collect(),
+            end_reason: session.end_reason.map(end_reason_text),
             overlaps_with: Vec::new(),
         }
+    }
+
+    /// 应用台账用的分钟数：`(app_key, 今天, 最近 N 天)`，含正在进行的自动会话。
+    pub(crate) fn app_totals(&self, days: i64) -> Vec<(String, i64, i64)> {
+        let now = clock::now();
+        let today = now.date();
+        let from = perch_core::date_boundary::add_days(&today, -(days.max(1) - 1))
+            .unwrap_or_else(|| today.clone());
+        let mut totals: BTreeMap<String, (i64, i64)> = BTreeMap::new();
+        for session in &self.data.sessions {
+            if session.app_key == MANUAL_APP_KEY
+                || session.status != SessionStatus::Counted
+                || session.local_date < from
+                || session.local_date > today
+            {
+                continue;
+            }
+            let entry = totals.entry(session.app_key.clone()).or_default();
+            let minutes = i64::from(session_minutes(session));
+            entry.1 += minutes;
+            if session.local_date == today {
+                entry.0 += minutes;
+            }
+        }
+        if let Some(open) = &self.local.auto {
+            let entry = totals.entry(open.app_key.clone()).or_default();
+            let minutes = minutes_since(open.started_ms, now.instant_ms);
+            entry.0 += minutes;
+            entry.1 += minutes;
+        }
+        let mut list: Vec<(String, i64, i64)> = totals
+            .into_iter()
+            .map(|(key, (today, window))| (key, today, window))
+            .collect();
+        list.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
+        list
+    }
+
+    /// 应用台账用：进程级规则的类别，`app_key → category`。
+    pub(crate) fn app_categories(&self) -> BTreeMap<String, String> {
+        self.data
+            .rules
+            .iter()
+            .filter(|rule| rule.is_live() && rule.rule_match.kind == MatchKind::Process)
+            .map(|rule| {
+                (
+                    rule.rule_match.pattern.clone(),
+                    rule.category.as_str().to_string(),
+                )
+            })
+            .collect()
     }
 
     fn recent_apps(&self, date: &str) -> Vec<AppView> {
@@ -878,6 +1084,7 @@ fn push_segments(
     start_ms: i64,
     end_ms: i64,
     flags: &[SessionFlag],
+    end_reason: Option<EndReason>,
     now: &Now,
 ) -> bool {
     let mut changed = false;
@@ -895,11 +1102,17 @@ fn push_segments(
                     && s.local_date == segment.local_date
                     && s.source == SessionSource::Auto
                     && s.status == SessionStatus::Counted
+                    // 8 小时封口是刻意的切分，下一段不能再并回来。
+                    && s.end_reason != Some(EndReason::Cap)
             }) {
                 let prev_end = parse_instant(&prev.ended_at).unwrap_or(0);
                 if segment.start_ms >= prev_end && segment.start_ms - prev_end <= SESSION_GAP_MS {
                     prev.ended_at = format_instant(segment.end_ms, now.offset_secs);
                     prev.updated_at = now.stamp();
+                    // 结束原因跟着最新一次收尾走；恢复补记没有原因时保留原来的。
+                    if end_reason.is_some() {
+                        prev.end_reason = end_reason;
+                    }
                     let started = parse_instant(&prev.started_at).unwrap_or(segment.start_ms);
                     if segment.end_ms - started >= LONG_SESSION_MS
                         && !prev.flags.contains(&SessionFlag::LongSession)
@@ -936,6 +1149,7 @@ fn push_segments(
             status: SessionStatus::Counted,
             counted_minutes: None,
             flags: segment_flags,
+            end_reason,
             created_at: now.stamp(),
             updated_at: now.stamp(),
         });
@@ -981,6 +1195,18 @@ fn flag_text(flag: SessionFlag) -> &'static str {
     }
 }
 
+fn end_reason_text(reason: EndReason) -> &'static str {
+    match reason {
+        EndReason::Idle => "idle",
+        EndReason::AppSwitch => "appSwitch",
+        EndReason::Sleep => "sleep",
+        EndReason::Lock => "lock",
+        EndReason::Quit => "quit",
+        EndReason::Cap => "cap",
+        EndReason::Manual => "manual",
+    }
+}
+
 // ── 给前端的形状 ────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize)]
@@ -1006,6 +1232,8 @@ pub struct SessionView {
     pub source: &'static str,
     pub counted_minutes: Option<i32>,
     pub flags: Vec<&'static str>,
+    /// 这段为什么结束；只是说明，不参与时长计算。
+    pub end_reason: Option<&'static str>,
     /// 同一天里与这段重叠（不同应用、≥1 分钟）的会话 id，给对方「只算这段」用。
     pub overlaps_with: Vec<String>,
 }
@@ -1032,6 +1260,7 @@ pub struct AppView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LiveView {
+    pub app_key: String,
     pub app_label: String,
     pub category: &'static str,
     pub minutes: i64,
@@ -1259,6 +1488,40 @@ pub fn study_manual_toggle(
     Ok(view)
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppAssign {
+    pub app_key: String,
+    #[serde(default)]
+    pub label: String,
+}
+
+/// 应用台账的批量归类：一次写一个候选版本，不会为每个应用各落一次盘。
+#[tauri::command]
+pub fn study_apps_assign(
+    app: AppHandle,
+    items: Vec<AppAssign>,
+    category: String,
+    state: tauri::State<'_, StudyState>,
+    prefs: tauri::State<'_, SharedPrefs>,
+) -> Result<(), String> {
+    let Some(category) = Category::parse(&category) else {
+        return Err("不认识的类别。".to_string());
+    };
+    let settings = settings_of(&prefs);
+    state.assign_apps(
+        items
+            .into_iter()
+            .map(|item| (item.app_key, item.label))
+            .collect(),
+        category,
+        settings.as_ref(),
+    )?;
+    let _ = app.emit("perch:study", ());
+    let _ = app.emit("perch:apps", ());
+    Ok(())
+}
+
 #[tauri::command]
 pub fn study_longpress_set(
     vk: u32,
@@ -1280,7 +1543,11 @@ pub fn spawn(app: AppHandle) {
         loop {
             std::thread::sleep(std::time::Duration::from_secs(5));
             let state = app.state::<StudyState>();
-            if state.tick() {
+            let audio_enabled = app
+                .state::<SharedPrefs>()
+                .with(|prefs| Ok(prefs.settings().study_audio_presence))
+                .unwrap_or(true);
+            if state.tick(audio_enabled) {
                 let _ = app.emit("perch:study", ());
             }
             let live = state.live();
@@ -1343,6 +1610,7 @@ mod tests {
     fn fg(app: &str, title: Option<&str>) -> Foreground {
         Foreground {
             app_key: app.to_string(),
+            exe_path: None,
             title: title.map(str::to_string),
         }
     }
@@ -1412,7 +1680,9 @@ mod tests {
         assert_eq!(live.minutes, 23);
         assert!(!live.pending);
 
-        state.lock().close_auto(t1.instant_ms, &t1);
+        state
+            .lock()
+            .close_auto(t1.instant_ms, &t1, EndReason::Manual);
         assert!(state.lock().live_view(&t1).is_none());
         let _ = fs::remove_dir_all(dir);
     }
@@ -1553,7 +1823,8 @@ mod tests {
         let dir = scratch("manual");
         let state = StudyState::load(dir.clone(), "pc");
         let prefs = SharedPrefs::new(crate::store::Prefs::load(&dir));
-        let now = now_at(2026, 12, 4, 20, 0);
+        // 用真实时钟，`toggle_manual` 会按「今天」回列表；固定日期跨天后会找不到。
+        let now = clock::now();
         {
             let mut rt = state.lock();
             rt.start_manual(now.instant_ms, Category::Reading, SessionSource::Longpress);
@@ -1607,7 +1878,7 @@ mod tests {
         assert_eq!(view.goal_minutes, 240);
         assert_eq!((view.longpress_vk, view.longpress_hold_ms), (120, 750));
 
-        let t = now_at(2026, 12, 4, 19, 0);
+        let t = clock::now();
         state.lock().data.rules.push(momo_rule());
         state.advance(t, Some(fg("momo", None)), 0);
         state.advance(
@@ -1744,6 +2015,7 @@ mod tests {
                 day.instant_ms,
                 day.instant_ms + 100 * 60_000,
                 &[],
+                Some(EndReason::AppSwitch),
                 &day,
             );
             rt.push_segments(
@@ -1754,6 +2026,7 @@ mod tests {
                 day.instant_ms + 30 * 60_000,
                 day.instant_ms + 60 * 60_000,
                 &[SessionFlag::UnknownApp],
+                Some(EndReason::AppSwitch),
                 &day,
             );
         }
@@ -1762,6 +2035,142 @@ mod tests {
         assert_eq!(view.review[0].local_date, "2026-12-03");
         assert!(view.review[0].overlap_minutes >= 30);
         assert!(view.review[0].long_sessions >= 1);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn ended_sessions_say_why_they_ended() {
+        let dir = scratch("reason");
+        let state = StudyState::load(dir.clone(), "pc");
+        state.lock().data.rules.push(momo_rule());
+        let t0 = now_at(2026, 12, 4, 19, 0);
+        state.advance(t0, Some(fg("momo", None)), 0);
+        state.advance(
+            Now {
+                instant_ms: t0.instant_ms + 60_000,
+                ..t0
+            },
+            Some(fg("msedge", None)),
+            0,
+        );
+
+        let loaded = StudyStore::new(dir.clone()).load().unwrap();
+        assert_eq!(loaded.sessions[0].end_reason, Some(EndReason::AppSwitch));
+        let view = state.lock().view(&now_at(2026, 12, 4, 20, 0), None);
+        assert_eq!(view.sessions[0].end_reason, Some("appSwitch"));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn audio_keeps_a_session_alive_until_it_stops() {
+        let dir = scratch("audio");
+        let state = StudyState::load(dir.clone(), "pc");
+        state.lock().data.rules.push(momo_rule());
+        let t0 = now_at(2026, 12, 4, 19, 0);
+        state.advance_full(t0, Some(fg("momo", None)), 0, false, false);
+
+        // 十分钟没碰键鼠，但在放声音：不该被空闲停。
+        let t1 = Now {
+            instant_ms: t0.instant_ms + 10 * 60_000,
+            ..t0
+        };
+        state.lock().local.last_sample_ms = t1.instant_ms - 5_000;
+        assert!(
+            !state.advance_full(t1, Some(fg("momo", None)), 600_000, true, false),
+            "有声音时不算离开"
+        );
+
+        // 声音停了五分钟：从最后一次声音结束。
+        let t2 = Now {
+            instant_ms: t1.instant_ms + 5 * 60_000,
+            ..t0
+        };
+        state.lock().local.last_sample_ms = t2.instant_ms - 5_000;
+        assert!(state.advance_full(t2, Some(fg("momo", None)), 600_000, false, false));
+        let loaded = StudyStore::new(dir.clone()).load().unwrap();
+        assert_eq!(loaded.sessions.len(), 1);
+        assert_eq!(session_minutes(&loaded.sessions[0]), 10);
+        assert_eq!(loaded.sessions[0].end_reason, Some(EndReason::Idle));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn locking_the_screen_closes_with_lock() {
+        let dir = scratch("lock");
+        let state = StudyState::load(dir.clone(), "pc");
+        state.lock().data.rules.push(momo_rule());
+        let t0 = now_at(2026, 12, 4, 19, 0);
+        state.advance(t0, Some(fg("momo", None)), 0);
+        let t1 = Now {
+            instant_ms: t0.instant_ms + 60_000,
+            ..t0
+        };
+        assert!(state.advance_full(t1, None, 0, false, true));
+
+        let loaded = StudyStore::new(dir.clone()).load().unwrap();
+        assert_eq!(loaded.sessions.len(), 1);
+        assert_eq!(loaded.sessions[0].end_reason, Some(EndReason::Lock));
+        assert_eq!(session_minutes(&loaded.sessions[0]), 1);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_sleep_gap_is_closed_at_the_last_sample() {
+        let dir = scratch("sleep");
+        let state = StudyState::load(dir.clone(), "pc");
+        state.lock().data.rules.push(momo_rule());
+        let t0 = now_at(2026, 12, 4, 19, 0);
+        state.advance(t0, Some(fg("momo", None)), 0);
+        let t1 = Now {
+            instant_ms: t0.instant_ms + 90_000,
+            ..t0
+        };
+        state.advance(t1, Some(fg("momo", None)), 0);
+
+        // 三分钟后才又采到样：电脑睡过，空白不算进会话。
+        let t2 = Now {
+            instant_ms: t1.instant_ms + 180_000,
+            ..t0
+        };
+        assert!(state.advance_full(t2, Some(fg("momo", None)), 0, false, false));
+        let loaded = StudyStore::new(dir.clone()).load().unwrap();
+        assert_eq!(loaded.sessions.len(), 1);
+        assert_eq!(session_minutes(&loaded.sessions[0]), 2);
+        assert_eq!(loaded.sessions[0].end_reason, Some(EndReason::Sleep));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn eight_hours_are_split_and_do_not_merge_back() {
+        let dir = scratch("cap");
+        let state = StudyState::load(dir.clone(), "pc");
+        state.lock().data.rules.push(momo_rule());
+        let t0 = now_at(2026, 12, 4, 5, 0);
+        state.advance(t0, Some(fg("momo", None)), 0);
+
+        let t1 = Now {
+            instant_ms: t0.instant_ms + MAX_SESSION_MS + 10_000,
+            ..t0
+        };
+        // 真实采集每 5 秒一拍；这里只模拟「一直在用」，避免被当成睡过。
+        state.lock().local.last_sample_ms = t1.instant_ms - 5_000;
+        assert!(state.advance_full(t1, Some(fg("momo", None)), 0, false, false));
+        state.advance_full(
+            Now {
+                instant_ms: t1.instant_ms + 60_000,
+                ..t0
+            },
+            Some(fg("msedge", None)),
+            0,
+            false,
+            false,
+        );
+
+        let loaded = StudyStore::new(dir.clone()).load().unwrap();
+        assert_eq!(loaded.sessions.len(), 2, "到 8 小时切成两段");
+        assert_eq!(session_minutes(&loaded.sessions[0]), 480);
+        assert_eq!(loaded.sessions[0].end_reason, Some(EndReason::Cap));
+        assert_eq!(session_minutes(&loaded.sessions[1]), 1);
         let _ = fs::remove_dir_all(dir);
     }
 }

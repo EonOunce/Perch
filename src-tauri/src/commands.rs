@@ -785,6 +785,8 @@ pub struct PrefsView {
     pub about_hinted: bool,
     /// 外观：`auto` / `light` / `dark`（§2.12）。
     pub theme: String,
+    /// 有声音在放也算「人在」（§15.4）。
+    pub study_audio_presence: bool,
 }
 
 #[tauri::command]
@@ -799,6 +801,7 @@ pub fn prefs_get(state: tauri::State<'_, SharedPrefs>) -> PrefsView {
                 autostart_asked: settings.autostart_asked,
                 about_hinted: settings.about_hinted,
                 theme: settings.theme.clone(),
+                study_audio_presence: settings.study_audio_presence,
             })
         })
         // 设置读不出来时按默认值画：折叠展开、长条摊开、不自启、还没问过、跟随系统。
@@ -809,6 +812,7 @@ pub fn prefs_get(state: tauri::State<'_, SharedPrefs>) -> PrefsView {
             autostart_asked: false,
             about_hinted: false,
             theme: "auto".to_string(),
+            study_audio_presence: true,
         })
 }
 
@@ -823,6 +827,7 @@ pub fn prefs_set(
     strip_rows: Option<bool>,
     about_hinted: Option<bool>,
     theme: Option<String>,
+    study_audio_presence: Option<bool>,
     state: tauri::State<'_, SharedPrefs>,
 ) -> Result<(), String> {
     state.with(|prefs| {
@@ -840,6 +845,9 @@ pub fn prefs_set(
                 if is_known_theme(&value) {
                     settings.theme = value;
                 }
+            }
+            if let Some(value) = study_audio_presence {
+                settings.study_audio_presence = value;
             }
         })
     })
@@ -1182,6 +1190,7 @@ mod tests {
             autostart_asked: false,
             about_hinted: true,
             theme: "dark".to_string(),
+            study_audio_presence: false,
         })
         .unwrap();
         assert_eq!(json["collapsed"], true);
@@ -1190,6 +1199,7 @@ mod tests {
         assert_eq!(json["autostartAsked"], false);
         assert_eq!(json["aboutHinted"], true);
         assert_eq!(json["theme"], "dark");
+        assert_eq!(json["studyAudioPresence"], false);
     }
 
     /// 外观默认跟随系统；只有三个说得出名字的值能写进去，别的一律不落盘（§2.12）。

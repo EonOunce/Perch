@@ -59,6 +59,8 @@ pub struct Settings {
     pub study_longpress_hold_ms: u32,
     /// 上次手动学习用的类别，下次从它开始；默认 `otherEnglish`（§15.5）。
     pub study_manual_category: String,
+    /// 有声音在放也算「人在」，避免看视频/听课时被空闲停打断（§15.4）。默认开。
+    pub study_audio_presence: bool,
 }
 
 impl Default for Settings {
@@ -81,6 +83,7 @@ impl Default for Settings {
             study_longpress_vk: 0,
             study_longpress_hold_ms: 600,
             study_manual_category: "otherEnglish".to_string(),
+            study_audio_presence: true,
         }
     }
 }
