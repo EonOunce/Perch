@@ -8,8 +8,10 @@ import {
   House,
   Wrench,
 } from '@phosphor-icons/react';
+import Calendar from './pages/Calendar';
 import Overview from './pages/Overview';
 import Settings from './pages/Settings';
+import Time from './pages/Time';
 import {
   AppRow,
   LiveView,
@@ -80,16 +82,19 @@ export default function App() {
   const [prefs, setPrefs] = useState<Prefs>({});
   const [loading, setLoading] = useState(true);
   const [theme, setTheme] = useState<ThemeChoice>(loadThemeChoice);
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState<{ message: string; actionLabel?: string; action?: () => void } | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
   const refreshTimer = useRef<number | undefined>(undefined);
   const themeTouched = useRef(false);
 
-  const notify = useCallback((message: string) => {
-    setToast(message);
-    window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(''), 3200);
-  }, []);
+  const notify = useCallback(
+    (message: string, action?: { label: string; run: () => void }) => {
+      setToast({ message, actionLabel: action?.label, action: action?.run });
+      window.clearTimeout(toastTimer.current);
+      toastTimer.current = window.setTimeout(() => setToast(null), 3600);
+    },
+    [],
+  );
 
   const refresh = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
@@ -262,14 +267,23 @@ export default function App() {
               onQuickRecord={quickRecord}
             />
           ) : null}
+          {page === 'time' ? (
+            <Time
+              study={study}
+              apps={apps}
+              notify={notify}
+              onChanged={() => void refresh(true)}
+            />
+          ) : null}
+          {page === 'calendar' ? <Calendar notify={notify} /> : null}
           {page === 'settings' ? (
             <Settings study={study} prefs={prefs} onSaved={() => void refresh(true)} notify={notify} />
           ) : null}
-          {page === 'time' || page === 'calendar' || page === 'toolbox' ? (
+          {page === 'toolbox' ? (
             <section className="pw-placeholder">
-              <Clock size={30} />
-              <h2>{TITLES[page]}正在接线</h2>
-              <p>这一页还没有接上数据；概览和设置已经可以用。</p>
+              <Wrench size={30} />
+              <h2>工具箱正在接线</h2>
+              <p>番茄钟、待办与提醒会在下一步接上；时间、日历和设置已经可以用。</p>
               <button type="button" className="pw-btn" onClick={() => setPage('overview')}>
                 回到概览
               </button>
@@ -278,7 +292,23 @@ export default function App() {
         </main>
       </div>
 
-      {toast ? <div className="pw-toast">{toast}</div> : null}
+      {toast ? (
+        <div className="pw-toast">
+          <span>{toast.message}</span>
+          {toast.action ? (
+            <button
+              type="button"
+              onClick={() => {
+                window.clearTimeout(toastTimer.current);
+                setToast(null);
+                toast.action?.();
+              }}
+            >
+              {toast.actionLabel}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

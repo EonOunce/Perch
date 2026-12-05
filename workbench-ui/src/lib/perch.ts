@@ -5,6 +5,7 @@ export interface CategoryTotal {
 
 export interface SessionItem {
   id: string;
+  deviceId: string;
   appKey: string;
   appLabel: string;
   category: string;
@@ -12,7 +13,12 @@ export interface SessionItem {
   startedAt: string;
   endedAt: string;
   minutes: number;
+  status: 'counted' | 'excluded' | 'pending';
+  source: string;
+  countedMinutes?: number | null;
+  flags: string[];
   endReason?: string | null;
+  overlapsWith: string[];
 }
 
 export interface StudyView {
@@ -54,7 +60,10 @@ export interface PlanBlock {
   plannedMinutes: number;
   category?: string | null;
   title: string;
+  note: string;
   actualMinutes: number;
+  lane: number;
+  laneCount: number;
 }
 
 export interface PlanDay {
