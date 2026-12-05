@@ -19,6 +19,7 @@ import {
   LiveView,
   PlanBoard,
   Prefs,
+  PS,
   StudyView,
   errorText,
   invoke,
@@ -88,6 +89,7 @@ export default function App() {
   const toastTimer = useRef<number | undefined>(undefined);
   const refreshTimer = useRef<number | undefined>(undefined);
   const themeTouched = useRef(false);
+  const reminded = useRef(new Set<string>());
 
   const notify = useCallback(
     (message: string, action?: { label: string; run: () => void }) => {
@@ -140,6 +142,32 @@ export default function App() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    if (!plan) return;
+    const tick = () => {
+      const now = new Date();
+      const minute = (now.getHours() * 60 + now.getMinutes() - 240 + 1440) % 1440;
+      const day = plan.days.find((item) => item.date === plan.today);
+      if (!day) return;
+      for (const block of day.blocks) {
+        if (block.reminderMinutes == null) continue;
+        const fireAt = block.startMinute - block.reminderMinutes;
+        if (fireAt < 0 || minute < fireAt || minute > fireAt + 1) continue;
+        if (reminded.current.has(block.id)) continue;
+        reminded.current.add(block.id);
+        const title = block.title.trim() || (block.category ? PS.label(block.category) : '安排');
+        notify(
+          block.reminderMinutes === 0
+            ? `现在开始：${title}`
+            : `${PS.minutes(block.reminderMinutes)}后开始：${title}`,
+        );
+      }
+    };
+    tick();
+    const timer = window.setInterval(tick, 20_000);
+    return () => window.clearInterval(timer);
+  }, [plan, notify]);
 
   useEffect(() => {
     const cleanups: (() => void)[] = [];
