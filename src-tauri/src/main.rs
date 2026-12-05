@@ -582,6 +582,7 @@ fn main() {
             study::study_apps_assign,
             apps::study_apps,
             plan::plan_board,
+            plan::plan_range,
             plan::plan_block_add,
             plan::plan_block_update,
             plan::plan_block_remove,

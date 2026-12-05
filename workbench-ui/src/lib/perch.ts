@@ -61,6 +61,7 @@ export interface PlanBlock {
   category?: string | null;
   title: string;
   note: string;
+  reminderMinutes?: number | null;
   actualMinutes: number;
   lane: number;
   laneCount: number;
@@ -75,6 +76,12 @@ export interface PlanDay {
 
 export interface PlanBoard {
   monday: string;
+  today: string;
+  days: PlanDay[];
+  storageError?: string | null;
+}
+
+export interface PlanRange {
   today: string;
   days: PlanDay[];
   storageError?: string | null;

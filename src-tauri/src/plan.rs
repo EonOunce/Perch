@@ -6,8 +6,8 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use perch_core::date_boundary::{add_days, week_start};
-use perch_core::plan::{actual_minutes, lanes, PlanBlock, PlanData};
+use perch_core::date_boundary::{add_days, date_range, week_start};
+use perch_core::plan::{actual_minutes, lanes, PlanBlock, PlanData, RepeatRule};
 use perch_core::study::Category;
 use perch_core::{PlanStore, StorageError};
 use serde::{Deserialize, Serialize};
@@ -74,66 +74,65 @@ impl PlanState {
             .and_then(week_start)
             .or_else(|| week_start(&today))
             .unwrap_or_else(|| today.clone());
-        let rt = self.lock();
-        let days = (0..7)
+        let dates = (0..7)
             .filter_map(|offset_days| add_days(&monday, offset_days))
-            .map(|date| {
-                let blocks = rt.data.live_blocks_on(&date);
-                let owned: Vec<PlanBlock> = blocks.iter().map(|block| (*block).clone()).collect();
-                let columns = lanes(&owned);
-                let views: Vec<PlanBlockView> = blocks
-                    .iter()
-                    .map(|block| {
-                        let (lane, lane_count) = columns.get(&block.id).copied().unwrap_or((0, 1));
-                        PlanBlockView {
-                            id: block.id.clone(),
-                            local_date: block.local_date.clone(),
-                            start_minute: block.start_minute,
-                            end_minute: block.end_minute,
-                            planned_minutes: block.planned_minutes(),
-                            category: block.category.map(|category| category.as_str()),
-                            title: block.title.clone(),
-                            note: block.note.clone(),
-                            actual_minutes: study
-                                .with_data(|data| actual_minutes(block, data, offset)),
-                            lane,
-                            lane_count,
-                        }
-                    })
-                    .collect();
-                PlanDayView {
-                    date,
-                    planned_minutes: views.iter().map(|block| block.planned_minutes).sum(),
-                    actual_minutes: views.iter().map(|block| block.actual_minutes).sum(),
-                    blocks: views,
-                }
-            })
             .collect::<Vec<_>>();
+        let rt = self.lock();
         PlanBoardView {
             monday,
             today,
-            days,
+            days: day_views(&rt, &dates, study, offset),
             storage_error: rt.read_only.clone(),
         }
+    }
+
+    fn range(&self, from: &str, to: &str, study: &StudyState) -> Result<PlanRangeView, String> {
+        let dates = date_range(from, to).ok_or_else(|| "起止日期读不出来。".to_string())?;
+        if dates.len() > 62 {
+            return Err("一次最多看 62 天。".to_string());
+        }
+        let now = clock::now();
+        let rt = self.lock();
+        Ok(PlanRangeView {
+            today: now.date(),
+            days: day_views(&rt, &dates, study, now.offset_secs),
+            storage_error: rt.read_only.clone(),
+        })
     }
 
     fn add(&self, edit: NewBlock) -> Result<String, String> {
         let now = clock::now();
         let category = parse_category(edit.category.as_deref())?;
-        let id = format!("p_{}", uuid::Uuid::new_v4().simple());
-        let block = PlanBlock::create(
-            &id,
-            &edit.local_date,
-            edit.start_minute,
-            edit.end_minute,
-            category,
-            edit.title.unwrap_or_default(),
-            now.stamp(),
-        )?;
+        let dates = match edit.repeat.as_deref() {
+            Some(rule) if !rule.is_empty() && rule != "none" => RepeatRule::parse(rule)
+                .ok_or_else(|| "不认识的重复方式。".to_string())?
+                .dates(&edit.local_date)?,
+            _ => vec![edit.local_date.clone()],
+        };
+        let title = edit.title.unwrap_or_default();
+        let note = edit.note.unwrap_or_default();
         let mut candidate = self.lock().data.clone();
-        candidate.blocks.push(block);
+        let mut first_id = None;
+        for date in dates {
+            let id = format!("p_{}", uuid::Uuid::new_v4().simple());
+            let mut block = PlanBlock::create(
+                &id,
+                &date,
+                edit.start_minute,
+                edit.end_minute,
+                category,
+                title.clone(),
+                now.stamp(),
+            )?;
+            block.note = note.clone();
+            block.set_reminder(edit.reminder_minutes)?;
+            if first_id.is_none() {
+                first_id = Some(id);
+            }
+            candidate.blocks.push(block);
+        }
         self.commit(candidate)?;
-        Ok(id)
+        first_id.ok_or_else(|| "没有生成任何安排。".to_string())
     }
 
     fn update(&self, edit: BlockEdit) -> Result<(), String> {
@@ -167,6 +166,11 @@ impl PlanState {
         if let Some(note) = edit.note {
             block.note = note;
         }
+        if edit.clear_reminder {
+            block.set_reminder(None)?;
+        } else if edit.reminder_minutes.is_some() {
+            block.set_reminder(edit.reminder_minutes)?;
+        }
         block.updated_at = now.stamp();
         self.commit(candidate)
     }
@@ -194,6 +198,49 @@ impl PlanState {
     }
 }
 
+fn day_views(
+    rt: &Runtime,
+    dates: &[String],
+    study: &StudyState,
+    offset_secs: i32,
+) -> Vec<PlanDayView> {
+    dates
+        .iter()
+        .map(|date| {
+            let blocks = rt.data.live_blocks_on(date);
+            let owned: Vec<PlanBlock> = blocks.iter().map(|block| (*block).clone()).collect();
+            let columns = lanes(&owned);
+            let views: Vec<PlanBlockView> = blocks
+                .iter()
+                .map(|block| {
+                    let (lane, lane_count) = columns.get(&block.id).copied().unwrap_or((0, 1));
+                    PlanBlockView {
+                        id: block.id.clone(),
+                        local_date: block.local_date.clone(),
+                        start_minute: block.start_minute,
+                        end_minute: block.end_minute,
+                        planned_minutes: block.planned_minutes(),
+                        category: block.category.map(|category| category.as_str()),
+                        title: block.title.clone(),
+                        note: block.note.clone(),
+                        reminder_minutes: block.reminder_minutes,
+                        actual_minutes: study
+                            .with_data(|data| actual_minutes(block, data, offset_secs)),
+                        lane,
+                        lane_count,
+                    }
+                })
+                .collect();
+            PlanDayView {
+                date: date.clone(),
+                planned_minutes: views.iter().map(|block| block.planned_minutes).sum(),
+                actual_minutes: views.iter().map(|block| block.actual_minutes).sum(),
+                blocks: views,
+            }
+        })
+        .collect()
+}
+
 fn parse_category(value: Option<&str>) -> Result<Option<Category>, String> {
     match value {
         None | Some("") => Ok(None),
@@ -213,6 +260,12 @@ pub struct NewBlock {
     pub category: Option<String>,
     #[serde(default)]
     pub title: Option<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub reminder_minutes: Option<i32>,
+    #[serde(default)]
+    pub repeat: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -233,6 +286,10 @@ pub struct BlockEdit {
     pub title: Option<String>,
     #[serde(default)]
     pub note: Option<String>,
+    #[serde(default)]
+    pub reminder_minutes: Option<i32>,
+    #[serde(default)]
+    pub clear_reminder: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -246,6 +303,7 @@ pub struct PlanBlockView {
     pub category: Option<&'static str>,
     pub title: String,
     pub note: String,
+    pub reminder_minutes: Option<i32>,
     pub actual_minutes: i64,
     pub lane: usize,
     pub lane_count: usize,
@@ -269,6 +327,14 @@ pub struct PlanBoardView {
     pub storage_error: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanRangeView {
+    pub today: String,
+    pub days: Vec<PlanDayView>,
+    pub storage_error: Option<String>,
+}
+
 #[tauri::command]
 pub fn plan_board(
     week: Option<String>,
@@ -276,6 +342,16 @@ pub fn plan_board(
     study: tauri::State<'_, StudyState>,
 ) -> PlanBoardView {
     state.board(week.as_deref(), &study)
+}
+
+#[tauri::command]
+pub fn plan_range(
+    from: String,
+    to: String,
+    state: tauri::State<'_, PlanState>,
+    study: tauri::State<'_, StudyState>,
+) -> Result<PlanRangeView, String> {
+    state.range(&from, &to, &study)
 }
 
 #[tauri::command]
@@ -349,6 +425,9 @@ mod tests {
                 end_minute: 78,
                 category: Some("vocab".into()),
                 title: Some("背词".into()),
+                note: None,
+                reminder_minutes: None,
+                repeat: None,
             })
             .unwrap();
         let loaded = PlanStore::new(dir.clone()).load().unwrap();
@@ -363,6 +442,30 @@ mod tests {
     }
 
     #[test]
+    fn a_repeating_event_is_written_as_independent_blocks() {
+        let dir = scratch("repeat");
+        let state = PlanState::load(dir.clone());
+        state
+            .add(NewBlock {
+                local_date: "2026-12-05".into(),
+                start_minute: 600,
+                end_minute: 660,
+                category: Some("reading".into()),
+                title: Some("阅读".into()),
+                note: Some("每天半小时".into()),
+                reminder_minutes: Some(10),
+                repeat: Some("weekly".into()),
+            })
+            .unwrap();
+        let loaded = PlanStore::new(dir.clone()).load().unwrap();
+        assert_eq!(loaded.blocks.len(), 12);
+        assert_eq!(loaded.blocks[1].local_date, "2026-12-12");
+        assert_eq!(loaded.blocks[1].note, "每天半小时");
+        assert_eq!(loaded.blocks[1].reminder_minutes, Some(10));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn removing_leaves_a_tombstone_and_restore_brings_it_back() {
         let dir = scratch("remove");
         let state = PlanState::load(dir.clone());
@@ -373,6 +476,9 @@ mod tests {
                 end_minute: 660,
                 category: None,
                 title: None,
+                note: None,
+                reminder_minutes: None,
+                repeat: None,
             })
             .unwrap();
         state.remove(&id).unwrap();
@@ -399,6 +505,9 @@ mod tests {
                 end_minute: 660,
                 category: None,
                 title: None,
+                note: None,
+                reminder_minutes: None,
+                repeat: None,
             })
             .unwrap_err();
         assert!(!err.is_empty());
@@ -429,6 +538,9 @@ mod tests {
                 end_minute: 600,
                 category: None,
                 title: None,
+                note: None,
+                reminder_minutes: None,
+                repeat: None,
             })
             .unwrap();
         state.remove(&id).unwrap();

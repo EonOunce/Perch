@@ -8,7 +8,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::date_boundary::{parse_date, parse_instant, DAY_START_HOUR};
+use crate::date_boundary::{
+    format_date, parse_date, parse_instant, weekday_mon_first, DAY_START_HOUR,
+};
 use crate::study::{union_ms, Category, SessionStatus, StudyData};
 
 pub const PLAN_SCHEMA_VERSION: u32 = 1;
@@ -70,6 +72,9 @@ pub struct PlanBlock {
     pub title: String,
     #[serde(default)]
     pub note: String,
+    /// 提前多少分钟提醒；`None` = 不提醒。只在工作台打开时生效。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reminder_minutes: Option<i32>,
     #[serde(default)]
     pub created_at: String,
     #[serde(default)]
@@ -103,6 +108,7 @@ impl PlanBlock {
             category,
             title: title.into(),
             note: String::new(),
+            reminder_minutes: None,
             created_at: stamp.clone(),
             updated_at: stamp,
             deleted_at: None,
@@ -135,6 +141,70 @@ impl PlanBlock {
     pub fn set_category(&mut self, category: Option<Category>) -> Result<(), String> {
         self.category = plan_category(category)?;
         Ok(())
+    }
+
+    pub fn set_reminder(&mut self, minutes: Option<i32>) -> Result<(), String> {
+        match minutes {
+            None => self.reminder_minutes = None,
+            Some(value) if (0..=1440).contains(&value) => self.reminder_minutes = Some(value),
+            Some(_) => return Err("提醒要提前 0 到 1440 分钟。".to_string()),
+        }
+        Ok(())
+    }
+}
+
+/// 新建安排时可选的三档重复。重复只在创建时铺成独立的块，之后每块单独编辑。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RepeatRule {
+    Daily,
+    Weekdays,
+    Weekly,
+}
+
+impl RepeatRule {
+    pub fn parse(text: &str) -> Option<RepeatRule> {
+        match text {
+            "daily" => Some(RepeatRule::Daily),
+            "weekdays" => Some(RepeatRule::Weekdays),
+            "weekly" => Some(RepeatRule::Weekly),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RepeatRule::Daily => "daily",
+            RepeatRule::Weekdays => "weekdays",
+            RepeatRule::Weekly => "weekly",
+        }
+    }
+
+    /// 第一项永远是起始日（工作日重复遇到周末则从下一个工作日开始）。
+    /// 每天 30 次、工作日 20 次、每周 12 次；不生成到更远的未来。
+    pub fn dates(self, start: &str) -> Result<Vec<String>, String> {
+        let base = parse_date(start).ok_or_else(|| "日期格式不对。".to_string())?;
+        let count = match self {
+            RepeatRule::Daily => 30,
+            RepeatRule::Weekdays => 20,
+            RepeatRule::Weekly => 12,
+        };
+        let mut out = Vec::with_capacity(count);
+        let mut cursor = base;
+        while out.len() < count {
+            let weekday = weekday_mon_first(&format_date(cursor)).unwrap_or(7);
+            let include = match self {
+                RepeatRule::Daily | RepeatRule::Weekly => true,
+                RepeatRule::Weekdays => weekday < 5,
+            };
+            if include {
+                out.push(format_date(cursor));
+            }
+            cursor += match self {
+                RepeatRule::Weekly => 7,
+                _ => 1,
+            };
+        }
+        Ok(out)
     }
 }
 
@@ -370,6 +440,37 @@ mod tests {
         let any =
             PlanBlock::create("p2", "2026-12-05", 16 * 60, 17 * 60, None, "学习", now()).unwrap();
         assert_eq!(actual_minutes(&any, &data, 8 * 3600), 60);
+    }
+
+    #[test]
+    fn repeat_rules_expand_from_the_start_date() {
+        let daily = RepeatRule::Daily.dates("2026-12-05").unwrap();
+        assert_eq!(daily.len(), 30);
+        assert_eq!(daily[0], "2026-12-05");
+        assert_eq!(daily[1], "2026-12-06");
+        assert_eq!(daily[29], "2027-01-03");
+
+        let weekly = RepeatRule::Weekly.dates("2026-12-05").unwrap();
+        assert_eq!(weekly.len(), 12);
+        assert_eq!(weekly[1], "2026-12-12");
+        assert_eq!(weekly[11], "2027-02-20");
+
+        // 2026-12-05 是周六：工作日从下一个周一开始，共 20 个工作日。
+        let weekdays = RepeatRule::Weekdays.dates("2026-12-05").unwrap();
+        assert_eq!(weekdays[0], "2026-12-07");
+        assert_eq!(weekdays[4], "2026-12-11");
+        assert_eq!(weekdays[5], "2026-12-14");
+        assert!(weekdays.iter().all(|date| weekday_mon_first(date).unwrap() < 5));
+    }
+
+    #[test]
+    fn reminders_stay_inside_a_day() {
+        let mut block = block("a", 600, 660);
+        block.set_reminder(Some(10)).unwrap();
+        assert_eq!(block.reminder_minutes, Some(10));
+        block.set_reminder(None).unwrap();
+        assert_eq!(block.reminder_minutes, None);
+        assert!(block.set_reminder(Some(1441)).is_err());
     }
 
     #[test]
