@@ -18,6 +18,7 @@
 //! - [`storage`]：`data.json` 原子写与滚动备份
 //! - [`study`]：学习计时的分类、按天拆分、并集与合并（DESIGN §15）
 //! - [`plan`]：计划册的 04:00 轴、15 分钟吸附、并行排布与实际进度（DESIGN §16）
+//! - [`toolbox`]：待办、便签、提醒与番茄钟偏好的本地存储
 
 pub mod date_boundary;
 pub mod edit;
@@ -35,6 +36,7 @@ pub mod storage;
 pub mod study;
 pub mod study_storage;
 pub mod sync;
+pub mod toolbox;
 
 pub use edit::{add_habit, set_checkin, EditError, NewHabit, Now};
 pub use habits::{counts, effective_events, status_on, DayCounts, DayStatus};

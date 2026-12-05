@@ -19,12 +19,13 @@ use crate::probe_log;
 
 pub const DB_FILE: &str = "perch.db";
 /// 参与镜像的文档。顺序就是迁移与复原的顺序，先设置、后数据。
-const DOCS: [&str; 7] = [
+const DOCS: [&str; 8] = [
     "settings.json",
     "data.json",
     "study.json",
     "study-local.json",
     "plan.json",
+    "tools.json",
     "apps-local.json",
     "sync-state.json",
 ];

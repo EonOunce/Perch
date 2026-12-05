@@ -25,6 +25,7 @@ mod store;
 mod study;
 mod study_keys;
 mod sync;
+mod toolbox;
 mod webdav;
 mod workbench;
 
@@ -584,6 +585,17 @@ fn main() {
             plan::plan_block_update,
             plan::plan_block_remove,
             plan::plan_block_restore,
+            toolbox::tools_state,
+            toolbox::todo_add,
+            toolbox::todo_toggle,
+            toolbox::todo_remove,
+            toolbox::tool_note_add,
+            toolbox::tool_note_update,
+            toolbox::tool_note_remove,
+            toolbox::reminder_add,
+            toolbox::reminder_toggle,
+            toolbox::reminder_remove,
+            toolbox::pomodoro_set,
             workbench::workbench_open,
             workbench::workbench_close,
             sync::sync_status,
@@ -638,6 +650,7 @@ fn main() {
                 app.manage(study::StudyState::load(root, device));
                 apps::init(store::app_root()?, app.handle().clone());
                 app.manage(plan::PlanState::load(store::app_root()?));
+                app.manage(toolbox::ToolState::load(store::app_root()?));
             }
             // 恢复面板选中的那份快照暂存在内存里，等用户二次确认才落盘（§4.7）。
             app.manage(restore::RestoreStage::default());

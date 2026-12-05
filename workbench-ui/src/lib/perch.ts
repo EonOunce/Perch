@@ -80,6 +80,42 @@ export interface PlanBoard {
   storageError?: string | null;
 }
 
+export interface Todo {
+  id: string;
+  text: string;
+  done: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ToolNote {
+  id: string;
+  text: string;
+  updatedAt: string;
+}
+
+export interface Reminder {
+  id: string;
+  text: string;
+  dueAt: string;
+  done: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Pomodoro {
+  workMinutes: number;
+  breakMinutes: number;
+}
+
+export interface ToolView {
+  todos: Todo[];
+  notes: ToolNote[];
+  reminders: Reminder[];
+  pomodoro: Pomodoro;
+  storageError?: string | null;
+}
+
 export interface Prefs {
   theme?: 'auto' | 'light' | 'dark';
   studyAudioPresence?: boolean;

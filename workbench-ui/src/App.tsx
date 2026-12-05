@@ -12,6 +12,7 @@ import Calendar from './pages/Calendar';
 import Overview from './pages/Overview';
 import Settings from './pages/Settings';
 import Time from './pages/Time';
+import Toolbox from './pages/Toolbox';
 import {
   AppRow,
   LiveView,
@@ -279,16 +280,9 @@ export default function App() {
           {page === 'settings' ? (
             <Settings study={study} prefs={prefs} onSaved={() => void refresh(true)} notify={notify} />
           ) : null}
-          {page === 'toolbox' ? (
-            <section className="pw-placeholder">
-              <Wrench size={30} />
-              <h2>工具箱正在接线</h2>
-              <p>番茄钟、待办与提醒会在下一步接上；时间、日历和设置已经可以用。</p>
-              <button type="button" className="pw-btn" onClick={() => setPage('overview')}>
-                回到概览
-              </button>
-            </section>
-          ) : null}
+          <div className={page === 'toolbox' ? 'pw-toolbox-host' : 'pw-toolbox-host is-hidden'}>
+            <Toolbox notify={notify} />
+          </div>
         </main>
       </div>
 
