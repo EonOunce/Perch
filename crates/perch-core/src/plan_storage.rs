@@ -21,6 +21,10 @@ impl PlanStore {
         PlanStore { root: root.into() }
     }
 
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     pub fn plan_path(&self) -> PathBuf {
         self.root.join("plan.json")
     }

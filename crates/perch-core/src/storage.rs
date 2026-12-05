@@ -51,6 +51,10 @@ impl Store {
         Store { root: root.into() }
     }
 
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     pub fn data_path(&self) -> PathBuf {
         self.root.join("data.json")
     }

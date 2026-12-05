@@ -9,6 +9,7 @@ mod card_view;
 mod clock;
 mod commands;
 mod credential;
+mod db;
 mod desktop_layer;
 mod export;
 mod hotkey;
@@ -591,6 +592,8 @@ fn main() {
             sync::sync_configure
         ])
         .setup(|app| {
+            // SQLite 先开：它把上次的 JSON 快照复原出来，后面的加载仍按原顺序走。
+            db::init(&store::app_root()?);
             // 数据打不开就别开这张卡：半死的界面比一句明确的失败更难查。
             let perch = store::Perch::open()?;
             probe_log::note(format!(

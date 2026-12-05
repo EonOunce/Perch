@@ -517,9 +517,12 @@ fn persist_state(root: &Path, state: &SyncState) {
     let result = fs::create_dir_all(root)
         .and_then(|_| fs::write(&tmp, json))
         .and_then(|_| fs::rename(&tmp, root.join(STATE_FILE)));
-    if let Err(err) = result {
-        let _ = fs::remove_file(&tmp);
-        probe_log::note(format!("[sync] 同步状态没写进磁盘：{err}"));
+    match result {
+        Ok(()) => crate::db::mirror_at(root, STATE_FILE),
+        Err(err) => {
+            let _ = fs::remove_file(&tmp);
+            probe_log::note(format!("[sync] 同步状态没写进磁盘：{err}"));
+        }
     }
 }
 

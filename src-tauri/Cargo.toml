@@ -51,3 +51,6 @@ windows = { version = "0.62", features = [
 ] }
 # 应用图标转 PNG 缓存；png 已在 tauri 的依赖树里，版本与它一致。
 png = "0.18"
+# 本机主存储。bundled 自带 SQLite，不依赖用户机器上的 sqlite3.dll；
+# 工作台的文档先用 JSON 快照入表，WebDAV 仍只同步明文 JSON（DESIGN §16.6）。
+rusqlite = { version = "0.43", features = ["bundled"] }

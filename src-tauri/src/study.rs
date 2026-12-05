@@ -198,7 +198,9 @@ fn write_local(root: &Path, local: &LocalState) -> Result<(), String> {
     fs::rename(&tmp, &path).map_err(|err| {
         let _ = fs::remove_file(&tmp);
         format!("替换 {} 失败: {err}", path.display())
-    })
+    })?;
+    crate::db::mirror_at(root, LOCAL_FILE);
+    Ok(())
 }
 
 // ── 运行时 ──────────────────────────────────────────────────────────────────
@@ -685,6 +687,7 @@ impl Runtime {
         }
         match self.store.save(&candidate, now.instant_ms, now.offset_secs) {
             Ok(()) => {
+                crate::db::mirror_at(&self.root, "study.json");
                 self.data = candidate;
                 true
             }
@@ -733,7 +736,10 @@ impl Runtime {
         );
         if changed {
             match self.store.save(&candidate, now.instant_ms, now.offset_secs) {
-                Ok(()) => self.data = candidate,
+                Ok(()) => {
+                    crate::db::mirror_at(&self.root, "study.json");
+                    self.data = candidate;
+                }
                 Err(err) => {
                     probe_log::note(format!(
                         "[study] 写 study.json 失败：{}",
@@ -784,6 +790,7 @@ impl Runtime {
         self.store
             .save(&candidate, now.instant_ms, now.offset_secs)
             .map_err(|err| err.user_message())?;
+        crate::db::mirror_at(&self.root, "study.json");
         self.data = candidate;
         Ok(())
     }
@@ -794,6 +801,7 @@ impl Runtime {
             return;
         }
         let _ = self.store.save(&self.data, now.instant_ms, now.offset_secs);
+        crate::db::mirror_at(&self.root, "study.json");
     }
 
     fn checkpoint(&mut self, now_ms: i64, force: bool) {

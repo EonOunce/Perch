@@ -1313,6 +1313,9 @@ docs/                    # spike 结论、决策记录
 - 触发：0.9.0 的四页工作台在信息密度、应用图标与计划拖拽手感上不够用。方向是改为与 PinTime 同形态的工作台：**左导航 + 顶部栏 + 内容区**，窗口 1280×776（最小 980×620），卡片仍留在桌面层。
 - 前端：`workbench-ui/` 独立 React + Vite；PinTime 的 CSS 骨架放进 `src/vendor/`，只把 `--ptw-*` 令牌映射成栖迟的暖纸配色（浅色 / 深色）。图标与文案重写，不复制 PinTime 的业务页面。构建结果 `src/workbench-app/` 入库，`cargo build` 不要求装 Node。
 - 数据：本地改用 SQLite 作为主存储；旧 JSON 首次启动迁移并保留备份。坚果云仍只同步**明文 JSON 快照**，不直接传 `.db`——`.db` 有 WAL、并发写与不可读的问题，冲突时无法合并。
+  - 实现是**文档镜像**，不是 86 张表的规格化重写：`perch.db` 只有 `documents(name, body, updated_ms)` 与 `meta`。`settings.json`、`data.json`、`study.json`、`study-local.json`、`plan.json`、`apps-local.json`、`sync-state.json` 每次成功写入后把全文镜像进库；JSON 仍是可读、可同步、可手工修复的那一份。
+  - 启动时按文件与库的时间戳对账：库新则还原文件，文件新（超过 2 秒）则导入库，一方缺失则补另一方。首次建库把旧 JSON 复制到 `backups/pre-sqlite/`。
+  - 旧口径（日界、周归属、完成率、合并、墓碑）仍在 `perch-core`，SQLite 只是存放层，不参与计算；日后要规格化再迁移，不影响同步与备份格式。
 - 页面顺序：概览（已接）→ 时间线与日历 → 应用台账 → 工具箱（番茄钟、待办、提醒、便签）→ 设置；顶部栏、悬浮计时与托盘菜单在工具箱之后接入。
 - 每一步都在真实窗口验收；0.10.0 发布前补齐 DESIGN 的最终页面说明与 §14 变更记录。
 

@@ -189,6 +189,7 @@ impl Perch {
             .map_err(|err| err.user_message())
         {
             Ok(()) => {
+                crate::db::mirror_at(self.store.root(), "data.json");
                 self.data = candidate;
                 if let Some(notify) = &self.on_change {
                     notify();
@@ -217,6 +218,7 @@ impl Perch {
         self.store
             .save(&candidate, now.instant_ms, now.offset_secs)
             .map_err(|err| err.user_message())?;
+        crate::db::mirror_at(self.store.root(), "data.json");
         self.data = candidate;
         // 故意不触发 on_change：这次写是同步自己产生的，不该再排一次同步。
         Ok(())
@@ -239,6 +241,7 @@ impl Perch {
         self.store
             .save(&candidate, now.instant_ms, now.offset_secs)
             .map_err(|err| err.user_message())?;
+        crate::db::mirror_at(self.store.root(), "data.json");
         self.data = candidate;
         self.read_only = None;
         if let Some(notify) = &self.on_change {
@@ -299,7 +302,10 @@ impl Prefs {
             return Ok(());
         }
         match write_settings(&self.root, &self.settings) {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                crate::db::mirror_at(&self.root, "settings.json");
+                Ok(())
+            }
             Err(err) => {
                 self.settings = before;
                 Err(err)
@@ -370,6 +376,7 @@ fn device_id(root: &Path) -> Result<String, String> {
     }
     settings.device_id = uuid::Uuid::new_v4().to_string();
     write_settings(root, &settings)?;
+    crate::db::mirror_at(root, "settings.json");
     Ok(settings.device_id)
 }
 

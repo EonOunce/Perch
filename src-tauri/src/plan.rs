@@ -61,6 +61,7 @@ impl PlanState {
         rt.store
             .save(&candidate, now.instant_ms, now.offset_secs)
             .map_err(|err| err.user_message())?;
+        crate::db::mirror_at(rt.store.root(), "plan.json");
         rt.data = candidate;
         Ok(())
     }

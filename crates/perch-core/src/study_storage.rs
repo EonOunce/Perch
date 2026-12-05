@@ -21,6 +21,10 @@ impl StudyStore {
         StudyStore { root: root.into() }
     }
 
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     pub fn study_path(&self) -> PathBuf {
         self.root.join("study.json")
     }

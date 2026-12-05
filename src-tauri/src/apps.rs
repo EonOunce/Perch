@@ -195,7 +195,9 @@ fn save_registry(root: &Path, registry: &Registry) -> Result<(), String> {
     fs::rename(&tmp, &path).map_err(|err| {
         let _ = fs::remove_file(&tmp);
         format!("替换 {} 失败: {err}", path.display())
-    })
+    })?;
+    crate::db::mirror_at(root, "apps-local.json");
+    Ok(())
 }
 
 fn fnv64(bytes: &[u8]) -> u64 {
