@@ -7,7 +7,7 @@ for (const [key, id] of [
   ['zone', 'studyZone'], ['headNote', 'studyHeadNote'], ['card', 'studyCard'],
   ['ring', 'studyRing'], ['percent', 'studyPercent'], ['total', 'studyTotal'],
   ['bar', 'studyBar'], ['barFill', 'studyBarFill'], ['cats', 'studyCats'],
-  ['reviewJump', 'studyReviewJump'], ['paperCat', 'studyPaperCat'],
+  ['reviewJump', 'studyReviewJump'], ['workbench', 'studyWorkbench'], ['paperCat', 'studyPaperCat'],
   ['paperBtn', 'studyPaperBtn'], ['error', 'studyError'],
   ['live', 'studyLive'], ['liveText', 'studyLiveText'], ['stripLive', 'stripLive'],
   ['sheet', 'studySheet'], ['close', 'studyClose'], ['tabs', 'studyTabs'],
@@ -469,6 +469,9 @@ studyEl.card.addEventListener('click', () => openStudy('today'));
 studyEl.live.addEventListener('click', () => openStudy('today'));
 studyEl.stripLive.addEventListener('click', () => openStudy('today'));
 studyEl.reviewJump.addEventListener('click', () => openStudy('review'));
+studyEl.workbench.addEventListener('click', () => {
+  invoke('workbench_open').catch((err) => toast(String(err)));
+});
 studyEl.paperBtn.addEventListener('click', () => {
   const running = Boolean(studyUi.view?.manual);
   stTogglePaper(running ? undefined : studyUi.paperCat);
