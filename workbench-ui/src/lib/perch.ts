@@ -108,6 +108,14 @@ export interface Pomodoro {
   breakMinutes: number;
 }
 
+export interface PomodoroClock {
+  phase: 'work' | 'break';
+  running: boolean;
+  remainingSeconds: number;
+  workMinutes: number;
+  breakMinutes: number;
+}
+
 export interface ToolView {
   todos: Todo[];
   notes: ToolNote[];

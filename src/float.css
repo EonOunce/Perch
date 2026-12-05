@@ -1,0 +1,153 @@
+:root {
+  --paper: #f8f3e9;
+  --paper-bright: #fdfaf3;
+  --paper-deep: #efe7d9;
+  --ink: #3f3a33;
+  --ink-soft: #6b6459;
+  --line: rgba(63, 58, 51, 0.14);
+  --sage: #7e9278;
+  --sage-deep: #5b6f57;
+  --sage-wash: #e9eee1;
+  --amber: #bd975f;
+  --amber-wash: #f2e6d2;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #23211d;
+    --paper-bright: #2b2823;
+    --paper-deep: #1d1b18;
+    --ink: #ece6da;
+    --ink-soft: #a9a194;
+    --line: rgba(236, 230, 218, 0.12);
+    --sage: #8ba184;
+    --sage-deep: #b9c9b2;
+    --sage-wash: #2a3127;
+    --amber: #c9a873;
+    --amber-wash: #3a3023;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+body {
+  padding: 6px;
+  color: var(--ink);
+  font-family: 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.fl {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 10px 28px rgba(24, 21, 17, 0.18);
+  transition: background 240ms ease;
+}
+
+body.is-done .fl {
+  background: var(--amber-wash);
+}
+
+.fl-clock {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.fl-phase {
+  align-self: flex-start;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--sage-wash);
+  color: var(--sage-deep);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+body.is-break .fl-phase {
+  background: var(--amber-wash);
+  color: var(--amber);
+}
+
+.fl-time {
+  color: var(--ink);
+  font-size: 27px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  line-height: 1.12;
+}
+
+.fl-hint {
+  color: var(--ink-soft);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.fl-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.fl-main-btn {
+  min-width: 52px;
+  padding: 7px 11px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--sage);
+  color: #fdfaf3;
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.fl-main-btn:hover {
+  background: var(--sage-deep);
+}
+
+.fl-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.fl-icon-btn:hover {
+  border-color: var(--sage);
+  color: var(--ink);
+}
+
+.fl-icon-btn:focus-visible,
+.fl-main-btn:focus-visible {
+  outline: 2px solid var(--sage);
+  outline-offset: 2px;
+}

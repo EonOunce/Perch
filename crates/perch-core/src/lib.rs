@@ -29,6 +29,7 @@ pub mod merge;
 pub mod model;
 pub mod plan;
 pub mod plan_storage;
+pub mod pomodoro;
 pub mod records;
 pub mod review;
 pub mod stats;

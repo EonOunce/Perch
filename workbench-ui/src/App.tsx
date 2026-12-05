@@ -8,6 +8,7 @@ import {
   House,
   Wrench,
 } from '@phosphor-icons/react';
+import PomodoroPill from './components/PomodoroPill';
 import Calendar from './pages/Calendar';
 import Overview from './pages/Overview';
 import Settings from './pages/Settings';
@@ -233,6 +234,7 @@ export default function App() {
             <h1>{TITLES[page]}</h1>
           </div>
           <div className="pw-top-actions">
+            <PomodoroPill onOpen={() => setPage('toolbox')} />
             <div className="pw-theme" role="group" aria-label="外观">
               {THEMES.map((item) => (
                 <button

@@ -9,13 +9,20 @@ import {
   Timer,
   Trash,
 } from '@phosphor-icons/react';
-import { Reminder, ToolNote, ToolView, Todo, errorText, invoke } from '../lib/perch';
+import {
+  PomodoroClock,
+  Reminder,
+  ToolNote,
+  ToolView,
+  Todo,
+  errorText,
+  invoke,
+  listen,
+} from '../lib/perch';
 
 interface ToolboxProps {
   notify: (message: string, action?: { label: string; run: () => void }) => void;
 }
-
-type Phase = 'work' | 'break';
 
 function two(value: number): string {
   return String(Math.max(0, Math.floor(value))).padStart(2, '0');
@@ -50,9 +57,7 @@ function toLocalIso(value: string): string {
 
 export default function Toolbox({ notify }: ToolboxProps) {
   const [tools, setTools] = useState<ToolView | null>(null);
-  const [phase, setPhase] = useState<Phase>('work');
-  const [remaining, setRemaining] = useState(25 * 60);
-  const [running, setRunning] = useState(false);
+  const [clock, setClock] = useState<PomodoroClock | null>(null);
   const [workInput, setWorkInput] = useState(25);
   const [breakInput, setBreakInput] = useState(5);
   const [todoText, setTodoText] = useState('');
@@ -60,13 +65,7 @@ export default function Toolbox({ notify }: ToolboxProps) {
   const [dueInput, setDueInput] = useState(() => localDateInput(new Date(Date.now() + 3_600_000)));
   const [now, setNow] = useState(() => Date.now());
   const notified = useRef(new Set<string>());
-  const phaseRef = useRef<Phase>('work');
-  const remainingRef = useRef(25 * 60);
-  const durations = useRef({ work: 25, break: 5 });
-
-  phaseRef.current = phase;
-  remainingRef.current = remaining;
-  durations.current = { work: workInput, break: breakInput };
+  const clockRef = useRef<PomodoroClock | null>(null);
 
   function apply(next: ToolView) {
     setTools(next);
@@ -76,17 +75,19 @@ export default function Toolbox({ notify }: ToolboxProps) {
     setTools(next);
     setWorkInput(next.pomodoro.workMinutes);
     setBreakInput(next.pomodoro.breakMinutes);
-    durations.current = {
-      work: next.pomodoro.workMinutes,
-      break: next.pomodoro.breakMinutes,
-    };
-    remainingRef.current = next.pomodoro.workMinutes * 60;
-    setRemaining(next.pomodoro.workMinutes * 60);
+  }
+
+  function adoptClock(next: PomodoroClock) {
+    clockRef.current = next;
+    setClock(next);
   }
 
   useEffect(() => {
-    invoke<ToolView>('tools_state')
-      .then((next) => adopt(next))
+    Promise.all([invoke<ToolView>('tools_state'), invoke<PomodoroClock>('pomodoro_state')])
+      .then(([view, tick]) => {
+        adopt(view);
+        adoptClock(tick);
+      })
       .catch((err) => notify(errorText(err)));
   }, [notify]);
 
@@ -96,24 +97,34 @@ export default function Toolbox({ notify }: ToolboxProps) {
   }, []);
 
   useEffect(() => {
-    if (!running) return;
-    const timer = window.setInterval(() => {
-      const left = remainingRef.current - 1;
-      if (left > 0) {
-        remainingRef.current = left;
-        setRemaining(left);
-        return;
-      }
-      const nextPhase: Phase = phaseRef.current === 'work' ? 'break' : 'work';
-      const minutes = nextPhase === 'work' ? durations.current.work : durations.current.break;
-      remainingRef.current = minutes * 60;
-      setRemaining(minutes * 60);
-      setRunning(false);
-      setPhase(nextPhase);
-      notify(nextPhase === 'work' ? '休息结束，回来再专注一轮' : '这一轮专注结束，起来走走');
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [running, notify]);
+    let alive = true;
+    const tick = () => {
+      invoke<PomodoroClock>('pomodoro_state')
+        .then((next) => {
+          if (!alive) return;
+          const prev = clockRef.current;
+          if (prev && prev.running && !next.running && prev.phase !== next.phase) {
+            notify(next.phase === 'work' ? '休息结束，回来再专注一轮' : '这一轮专注结束，起来走走');
+          }
+          adoptClock(next);
+        })
+        .catch(() => {});
+    };
+    void tick();
+    const timer = window.setInterval(tick, 1000);
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    void listen('perch:pomodoro', tick).then((fn) => {
+      if (disposed) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      alive = false;
+      disposed = true;
+      window.clearInterval(timer);
+      unlisten?.();
+    };
+  }, [notify]);
 
   useEffect(() => {
     if (!tools) return;
@@ -125,18 +136,26 @@ export default function Toolbox({ notify }: ToolboxProps) {
     }
   }, [tools, now, notify]);
 
-  const long = phase === 'work' ? workInput * 60 : breakInput * 60;
+  const phase = clock?.phase ?? 'work';
+  const remaining = clock?.remainingSeconds ?? 25 * 60;
+  const running = clock?.running ?? false;
+  const long = (phase === 'work' ? clock?.workMinutes ?? 25 : clock?.breakMinutes ?? 5) * 60;
   const percent = long > 0 ? Math.min(100, ((long - remaining) / long) * 100) : 0;
 
-  function startPause() {
-    setRunning((old) => !old);
+  async function startPause() {
+    try {
+      adoptClock(await invoke<PomodoroClock>(running ? 'pomodoro_pause' : 'pomodoro_start'));
+    } catch (err) {
+      notify(errorText(err));
+    }
   }
 
-  function reset() {
-    setRunning(false);
-    setPhase('work');
-    remainingRef.current = workInput * 60;
-    setRemaining(workInput * 60);
+  async function reset() {
+    try {
+      adoptClock(await invoke<PomodoroClock>('pomodoro_reset'));
+    } catch (err) {
+      notify(errorText(err));
+    }
   }
 
   async function savePomodoro() {
@@ -145,9 +164,8 @@ export default function Toolbox({ notify }: ToolboxProps) {
         workMinutes: Math.max(1, Math.min(180, workInput || 25)),
         breakMinutes: Math.max(1, Math.min(60, breakInput || 5)),
       });
-      setRunning(false);
-      setPhase('work');
       adopt(next);
+      adoptClock(await invoke<PomodoroClock>('pomodoro_state'));
       notify('番茄钟时长已保存');
     } catch (err) {
       notify(errorText(err));
@@ -283,7 +301,7 @@ export default function Toolbox({ notify }: ToolboxProps) {
               {running ? <Pause size={16} /> : <Play size={16} />}
               {running ? '暂停' : '开始'}
             </button>
-            <button type="button" className="pw-btn-ghost" onClick={reset}>
+            <button type="button" className="pw-btn-ghost" onClick={() => void reset()}>
               重置
             </button>
           </div>

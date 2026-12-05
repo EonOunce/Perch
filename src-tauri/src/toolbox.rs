@@ -1,11 +1,13 @@
-//! 工具箱的命令层：`tools.json` 的读写（待办、便签、提醒、番茄钟偏好）。
+//! 工具箱的命令层：`tools.json` 的读写（待办、便签、提醒、番茄钟偏好）与番茄钟走时。
 //!
 //! 与计划册同一套做法：core 管结构与落盘，这里只加锁、生成 ID、发出刷新事件。
-//! 提醒是否到点由界面比较本地 ISO 时间，不在后台假装一个闹钟。
+//! 提醒是否到点由界面比较本地 ISO 时间，不在后台假装一个闹钟；番茄钟的走时状态
+//! 只在本进程里，工作台关掉后悬浮窗还能接着读同一个时钟。
 
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use perch_core::pomodoro::{Clock, ClockView};
 use perch_core::toolbox::{Note, Pomodoro, Reminder, Todo, ToolData, ToolStore};
 use perch_core::StorageError;
 use serde::Serialize;
@@ -21,6 +23,7 @@ struct Runtime {
     store: ToolStore,
     data: ToolData,
     read_only: Option<String>,
+    clock: Clock,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -43,6 +46,7 @@ impl ToolState {
         };
         ToolState {
             inner: Mutex::new(Runtime {
+                clock: Clock::new(data.pomodoro.work_minutes, data.pomodoro.break_minutes),
                 store,
                 data,
                 read_only,
@@ -192,8 +196,38 @@ impl ToolState {
             break_minutes,
         }
         .clamp();
-        self.commit(candidate)
+        let view = self.commit(candidate)?;
+        self.lock()
+            .clock
+            .set_durations(view.pomodoro.work_minutes, view.pomodoro.break_minutes);
+        Ok(view)
     }
+
+    fn pomodoro_view_at(&self, now_ms: u64) -> ClockView {
+        self.lock().clock.view(now_ms)
+    }
+
+    fn pomodoro_start_at(&self, now_ms: u64) -> ClockView {
+        let mut rt = self.lock();
+        rt.clock.start(now_ms);
+        rt.clock.view(now_ms)
+    }
+
+    fn pomodoro_pause_at(&self, now_ms: u64) -> ClockView {
+        let mut rt = self.lock();
+        rt.clock.pause(now_ms);
+        rt.clock.view(now_ms)
+    }
+
+    fn pomodoro_reset_at(&self, now_ms: u64) -> ClockView {
+        let mut rt = self.lock();
+        rt.clock.reset();
+        rt.clock.view(now_ms)
+    }
+}
+
+fn now_ms() -> u64 {
+    clock::now().instant_ms.max(0) as u64
 }
 
 fn view_of(data: &ToolData, read_only: &Option<String>) -> ToolView {
@@ -322,7 +356,34 @@ pub fn pomodoro_set(
 ) -> Result<ToolView, String> {
     let view = state.pomodoro_set(work_minutes, break_minutes)?;
     let _ = app.emit("perch:tools", ());
+    let _ = app.emit("perch:pomodoro", ());
     Ok(view)
+}
+
+#[tauri::command]
+pub fn pomodoro_state(state: tauri::State<'_, ToolState>) -> ClockView {
+    state.pomodoro_view_at(now_ms())
+}
+
+#[tauri::command]
+pub fn pomodoro_start(app: AppHandle, state: tauri::State<'_, ToolState>) -> ClockView {
+    let view = state.pomodoro_start_at(now_ms());
+    let _ = app.emit("perch:pomodoro", ());
+    view
+}
+
+#[tauri::command]
+pub fn pomodoro_pause(app: AppHandle, state: tauri::State<'_, ToolState>) -> ClockView {
+    let view = state.pomodoro_pause_at(now_ms());
+    let _ = app.emit("perch:pomodoro", ());
+    view
+}
+
+#[tauri::command]
+pub fn pomodoro_reset(app: AppHandle, state: tauri::State<'_, ToolState>) -> ClockView {
+    let view = state.pomodoro_reset_at(now_ms());
+    let _ = app.emit("perch:pomodoro", ());
+    view
 }
 
 #[cfg(test)]
@@ -378,6 +439,35 @@ mod tests {
         let view = state.pomodoro_set(0, 999).unwrap();
         assert_eq!(view.pomodoro.work_minutes, 1);
         assert_eq!(view.pomodoro.break_minutes, 60);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_shell_clock_keeps_counting_without_the_workbench() {
+        let dir = scratch("clock");
+        let state = ToolState::load(dir.clone());
+        state.pomodoro_set(1, 5).unwrap();
+        let started = state.pomodoro_start_at(10_000);
+        assert!(started.running);
+        let later = state.pomodoro_view_at(10_000 + 20_000);
+        assert_eq!(later.remaining_seconds, 40);
+        let done = state.pomodoro_view_at(10_000 + 61_000);
+        assert!(!done.running);
+        assert_eq!(done.phase, perch_core::pomodoro::Phase::Break);
+        assert_eq!(done.remaining_seconds, 5 * 60);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn saving_durations_resets_the_round() {
+        let dir = scratch("clock-reset");
+        let state = ToolState::load(dir.clone());
+        state.pomodoro_start_at(0);
+        let view = state.pomodoro_set(30, 10).unwrap();
+        assert_eq!(view.pomodoro.work_minutes, 30);
+        let clock = state.pomodoro_view_at(0);
+        assert!(!clock.running);
+        assert_eq!(clock.remaining_seconds, 30 * 60);
         fs::remove_dir_all(&dir).unwrap();
     }
 }

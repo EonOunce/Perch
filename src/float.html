@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>悬浮计时</title>
+    <link rel="stylesheet" href="float.css" />
+  </head>
+  <body>
+    <div class="fl" data-tauri-drag-region>
+      <div class="fl-clock" data-tauri-drag-region>
+        <span class="fl-phase" id="phase" data-tauri-drag-region>专注</span>
+        <strong class="fl-time" id="time" data-tauri-drag-region>25:00</strong>
+        <span class="fl-hint" id="hint" data-tauri-drag-region>停在这里</span>
+      </div>
+      <div class="fl-actions">
+        <button type="button" class="fl-main-btn" id="toggle">开始</button>
+        <button type="button" class="fl-icon-btn" id="reset" title="重置" aria-label="重置">↺</button>
+        <button type="button" class="fl-icon-btn" id="close" title="收起" aria-label="收起">×</button>
+      </div>
+    </div>
+    <script src="float.js"></script>
+  </body>
+</html>

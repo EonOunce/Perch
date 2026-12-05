@@ -12,6 +12,7 @@ mod credential;
 mod db;
 mod desktop_layer;
 mod export;
+mod float;
 mod hotkey;
 mod morning;
 mod pick;
@@ -596,6 +597,13 @@ fn main() {
             toolbox::reminder_toggle,
             toolbox::reminder_remove,
             toolbox::pomodoro_set,
+            toolbox::pomodoro_state,
+            toolbox::pomodoro_start,
+            toolbox::pomodoro_pause,
+            toolbox::pomodoro_reset,
+            float::float_open,
+            float::float_close,
+            float::float_toggle,
             workbench::workbench_open,
             workbench::workbench_close,
             sync::sync_status,
