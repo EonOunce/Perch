@@ -158,6 +158,14 @@ export default function Toolbox({ notify }: ToolboxProps) {
     }
   }
 
+  async function toggleFloat() {
+    try {
+      await invoke('float_toggle');
+    } catch (err) {
+      notify(errorText(err));
+    }
+  }
+
   async function savePomodoro() {
     try {
       const next = await invoke<ToolView>('pomodoro_set', {
@@ -303,6 +311,9 @@ export default function Toolbox({ notify }: ToolboxProps) {
             </button>
             <button type="button" className="pw-btn-ghost" onClick={() => void reset()}>
               重置
+            </button>
+            <button type="button" className="pw-btn-ghost" onClick={() => void toggleFloat()}>
+              浮窗
             </button>
           </div>
           <div className="pw-pomo-settings">
