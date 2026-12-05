@@ -153,6 +153,7 @@ mod tests {
             status: SessionStatus::Counted,
             counted_minutes: None,
             flags: Vec::new(),
+            end_reason: None,
             created_at: "2026-12-04T19:41:00+08:00".into(),
             updated_at: "2026-12-04T19:41:00+08:00".into(),
         });

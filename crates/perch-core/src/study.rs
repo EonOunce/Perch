@@ -114,6 +114,26 @@ pub enum SessionFlag {
     Unclosed,
 }
 
+/// 这一段为什么结束（DESIGN §15.13.1 第 2 条）。只解释，不参与时长口径。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EndReason {
+    /// 连续 5 分钟没有任何输入，也没有声音在放。
+    Idle,
+    /// 前台换了应用、或前台变成没有应用。
+    AppSwitch,
+    /// 两次采样之间隔了太久（休眠 / 合盖）。
+    Sleep,
+    /// 锁屏或安全桌面。
+    Lock,
+    /// 栖迟自己退出。
+    Quit,
+    /// 单段到达 8 小时上限，自动切成两段。
+    Cap,
+    /// 手动 / 纸质计时被用户结束。
+    Manual,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ReviewResolution {
@@ -248,6 +268,8 @@ pub struct Session {
     pub counted_minutes: Option<i32>,
     #[serde(default)]
     pub flags: Vec<SessionFlag>,
+    #[serde(default)]
+    pub end_reason: Option<EndReason>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -764,6 +786,7 @@ mod tests {
             status,
             counted_minutes: None,
             flags: Vec::new(),
+            end_reason: None,
             created_at: end.into(),
             updated_at: end.into(),
         }

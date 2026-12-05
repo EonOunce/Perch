@@ -17,6 +17,7 @@
 //! - [`sync`]：一次同步的决策与 WebDAV 词汇（DESIGN §4），网络与磁盘由宿主注入
 //! - [`storage`]：`data.json` 原子写与滚动备份
 //! - [`study`]：学习计时的分类、按天拆分、并集与合并（DESIGN §15）
+//! - [`plan`]：计划册的 04:00 轴、15 分钟吸附、并行排布与实际进度（DESIGN §16）
 
 pub mod date_boundary;
 pub mod edit;
@@ -25,6 +26,8 @@ pub mod goal;
 pub mod habits;
 pub mod merge;
 pub mod model;
+pub mod plan;
+pub mod plan_storage;
 pub mod records;
 pub mod review;
 pub mod stats;
@@ -37,6 +40,7 @@ pub use edit::{add_habit, set_checkin, EditError, NewHabit, Now};
 pub use habits::{counts, effective_events, status_on, DayCounts, DayStatus};
 pub use merge::{fingerprint, merge, unknown_schema};
 pub use model::{Data, SCHEMA_VERSION};
+pub use plan_storage::PlanStore;
 pub use stats::{resolve_range, stats, Range, Stats};
 pub use storage::{StorageError, Store};
 pub use study_storage::StudyStore;
