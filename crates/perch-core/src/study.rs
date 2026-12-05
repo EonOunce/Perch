@@ -4,11 +4,11 @@
 //! 只把「两端必须算出同一个数」的部分放在这里。规则 id 用 FNV-1a 64 位内容哈希，
 //! 与 `tests/vectors/study/` 一起构成 Kotlin 端的跨语言契约。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::date_boundary::{local_date, parse_date, parse_instant, DAY_START_HOUR};
+use crate::date_boundary::{date_range, local_date, parse_date, parse_instant, DAY_START_HOUR};
 use crate::records::fnv1a;
 
 pub const STUDY_SCHEMA_VERSION: u32 = 1;
@@ -536,6 +536,114 @@ pub fn day_summary(data: &StudyData, date: &str) -> DaySummary {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AppMinutes {
+    pub app_key: String,
+    pub minutes: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DayMinutes {
+    pub local_date: String,
+    /// 当天计入目标的并集；与总览里的分类小计不是同一口径。
+    pub total_minutes: i64,
+}
+
+/// 日/周/月/年概览用的一段汇总。分类与总时长按天并集后再相加；
+/// 应用与小时分布按非 `ignore` 的实际区间并集，不会因为同时开着两个应用而翻倍。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RangeSummary {
+    pub total_minutes: i64,
+    pub days: Vec<DayMinutes>,
+    pub categories: Vec<CategoryMinutes>,
+    pub apps: Vec<AppMinutes>,
+    /// 本地 0–23 点，24 项。
+    pub hours: Vec<i64>,
+}
+
+pub fn range_summary(
+    data: &StudyData,
+    from: &str,
+    to: &str,
+    offset_secs: i32,
+) -> RangeSummary {
+    let dates = date_range(from, to).unwrap_or_default();
+    let in_range: BTreeSet<&str> = dates.iter().map(String::as_str).collect();
+    let mut total_minutes = 0;
+    let mut days = Vec::with_capacity(dates.len());
+    let mut categories: BTreeMap<Category, i64> = BTreeMap::new();
+    for date in &dates {
+        let day = day_summary(data, date);
+        total_minutes += day.total_minutes;
+        for item in day.categories {
+            *categories.entry(item.category).or_default() += item.minutes;
+        }
+        days.push(DayMinutes {
+            local_date: date.clone(),
+            total_minutes: day.total_minutes,
+        });
+    }
+
+    let mut app_intervals: BTreeMap<String, Vec<(i64, i64)>> = BTreeMap::new();
+    let mut hour_intervals: Vec<Vec<(i64, i64)>> = vec![Vec::new(); 24];
+    for session in &data.sessions {
+        if !in_range.contains(session.local_date.as_str()) || session.category == Category::Ignore {
+            continue;
+        }
+        let Some(interval) = interval_of(session) else {
+            continue;
+        };
+        app_intervals
+            .entry(session.app_key.clone())
+            .or_default()
+            .push(interval);
+        split_by_wall_hour(interval, offset_secs, &mut hour_intervals);
+    }
+
+    let mut apps: Vec<AppMinutes> = app_intervals
+        .into_iter()
+        .map(|(app_key, intervals)| AppMinutes {
+            app_key,
+            minutes: round_minutes(union_ms(&intervals)),
+        })
+        .filter(|app| app.minutes > 0)
+        .collect();
+    apps.sort_by(|a, b| b.minutes.cmp(&a.minutes).then_with(|| a.app_key.cmp(&b.app_key)));
+
+    let categories = categories
+        .into_iter()
+        .map(|(category, minutes)| CategoryMinutes { category, minutes })
+        .filter(|item| item.minutes > 0)
+        .collect();
+
+    RangeSummary {
+        total_minutes,
+        days,
+        categories,
+        apps,
+        hours: hour_intervals
+            .iter()
+            .map(|intervals| round_minutes(union_ms(intervals)))
+            .collect(),
+    }
+}
+
+fn split_by_wall_hour(interval: (i64, i64), offset_secs: i32, out: &mut [Vec<(i64, i64)>]) {
+    const HOUR_MS: i64 = 3_600_000;
+    const DAY_MS: i64 = 86_400_000;
+    let (mut at, end) = interval;
+    while at < end {
+        let wall = (at + offset_secs as i64 * 1000).rem_euclid(DAY_MS);
+        let hour = (wall / HOUR_MS) as usize;
+        let stop = end.min(at + HOUR_MS - wall % HOUR_MS);
+        out[hour].push((at, stop));
+        at = stop;
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ReviewNeed {
     pub local_date: String,
     /// 两个不同应用同时在前台的覆盖时长（并集）。
@@ -967,6 +1075,91 @@ mod tests {
             .unwrap();
         assert_eq!(vocab.minutes, 30);
         assert!(summary.pending_review);
+    }
+
+    #[test]
+    fn range_summary_keeps_per_day_unions_and_hourly_activity() {
+        let mut data = StudyData::empty("pc");
+        data.sessions = vec![
+            session(
+                "a",
+                "pc",
+                "momo",
+                Category::Vocab,
+                "2026-12-05",
+                "2026-12-05T09:00:00+08:00",
+                "2026-12-05T10:00:00+08:00",
+                SessionStatus::Counted,
+            ),
+            session(
+                "b",
+                "phone",
+                "edge",
+                Category::Reading,
+                "2026-12-05",
+                "2026-12-05T09:30:00+08:00",
+                "2026-12-05T10:30:00+08:00",
+                SessionStatus::Counted,
+            ),
+            session(
+                "c",
+                "pc",
+                "momo",
+                Category::Vocab,
+                "2026-12-05",
+                "2026-12-05T11:00:00+08:00",
+                "2026-12-05T11:30:00+08:00",
+                SessionStatus::Counted,
+            ),
+            session(
+                "d",
+                "pc",
+                "vscode",
+                Category::Coding,
+                "2026-12-06",
+                "2026-12-06T08:00:00+08:00",
+                "2026-12-06T09:00:00+08:00",
+                SessionStatus::Counted,
+            ),
+            session(
+                "e",
+                "pc",
+                "momo",
+                Category::Vocab,
+                "2026-12-07",
+                "2026-12-07T09:00:00+08:00",
+                "2026-12-07T10:00:00+08:00",
+                SessionStatus::Counted,
+            ),
+        ];
+        let summary = range_summary(&data, "2026-12-05", "2026-12-06", 8 * 3600);
+        // 12-05 的目标类别并集 09:00–10:30 与 11:00–11:30 = 120 分钟；
+        // 12-06 只有编程，不计目标。
+        assert_eq!(summary.total_minutes, 120);
+        assert_eq!(summary.days.len(), 2);
+        assert_eq!(summary.days[0].total_minutes, 120);
+        assert_eq!(summary.days[1].total_minutes, 0);
+
+        let minutes_of = |key: Category| {
+            summary
+                .categories
+                .iter()
+                .find(|item| item.category == key)
+                .map(|item| item.minutes)
+                .unwrap_or(0)
+        };
+        assert_eq!(minutes_of(Category::Vocab), 90);
+        assert_eq!(minutes_of(Category::Reading), 60);
+        assert_eq!(minutes_of(Category::Coding), 60);
+
+        assert_eq!(summary.apps[0].app_key, "momo");
+        assert_eq!(summary.apps[0].minutes, 90);
+        assert_eq!(summary.apps.len(), 3);
+        assert_eq!(summary.hours[8], 60);
+        assert_eq!(summary.hours[9], 60);
+        assert_eq!(summary.hours[10], 30);
+        assert_eq!(summary.hours[11], 30);
+        assert_eq!(summary.hours.iter().sum::<i64>(), 180);
     }
 
     #[test]

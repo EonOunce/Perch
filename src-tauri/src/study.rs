@@ -13,12 +13,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use perch_core::date_boundary::{
-    format_instant, local_date, parse_date, parse_instant, DAY_START_HOUR,
+    date_range, format_instant, local_date, parse_date, parse_instant, DAY_START_HOUR,
 };
 use perch_core::study::{
-    classify, day_summary, overlapping_ids, review_dates, review_need, session_minutes,
-    split_at_boundary, Category, DayReview, EndReason, Goal, MatchKind, ReviewResolution, Rule,
-    Session, SessionFlag, SessionSource, SessionStatus, StudyData, LONG_SESSION_MS, SESSION_GAP_MS,
+    classify, day_summary, overlapping_ids, range_summary, review_dates, review_need,
+    session_minutes, split_at_boundary, Category, DayReview, EndReason, Goal, MatchKind,
+    RangeSummary, ReviewResolution, Rule, Session, SessionFlag, SessionSource, SessionStatus,
+    StudyData, LONG_SESSION_MS, SESSION_GAP_MS,
 };
 use perch_core::{Now, StorageError, StudyStore};
 use serde::{Deserialize, Serialize};
@@ -465,6 +466,22 @@ impl StudyState {
     /// 只读借用会话数据（计划册算实际进度用），不克隆整个 `StudyData`。
     pub(crate) fn with_data<R>(&self, f: impl FnOnce(&StudyData) -> R) -> R {
         f(&self.lock().data)
+    }
+
+    /// 日/周/月/年概览；最多一年，只读。
+    pub(crate) fn overview(&self, from: &str, to: &str) -> Result<OverviewView, String> {
+        let dates = date_range(from, to).ok_or_else(|| "起止日期读不出来。".to_string())?;
+        if dates.len() > 366 {
+            return Err("一次最多看一年。".to_string());
+        }
+        let now = clock::now();
+        let rt = self.lock();
+        Ok(OverviewView {
+            today: now.date(),
+            goal_minutes: rt.data.goal.minutes,
+            summary: range_summary(&rt.data, from, to, now.offset_secs),
+            storage_error: rt.read_only.clone(),
+        })
     }
 
     fn toggle_manual(
@@ -1311,6 +1328,15 @@ pub struct StudyView {
     pub storage_error: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OverviewView {
+    pub today: String,
+    pub goal_minutes: i32,
+    pub summary: RangeSummary,
+    pub storage_error: Option<String>,
+}
+
 // ── 命令 ────────────────────────────────────────────────────────────────────
 
 #[tauri::command]
@@ -1320,6 +1346,15 @@ pub fn study_state(
 ) -> StudyView {
     let settings = settings_of(&prefs);
     state.view(settings.as_ref())
+}
+
+#[tauri::command]
+pub fn study_overview(
+    from: String,
+    to: String,
+    state: tauri::State<'_, StudyState>,
+) -> Result<OverviewView, String> {
+    state.overview(&from, &to)
 }
 
 /// 主对象行用：只读当前进行中的会话，不触发任何写入。

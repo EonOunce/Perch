@@ -571,6 +571,7 @@ fn main() {
             quick::quick_hide,
             quick::quick_save,
             study::study_state,
+            study::study_overview,
             study::study_live,
             study::study_rule_set,
             study::study_rule_remove,
