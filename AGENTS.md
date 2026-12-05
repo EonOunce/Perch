@@ -58,4 +58,4 @@ cd workbench-ui && npm install && npm run build   # 产物写入 src/workbench-a
 
 ## 当前状态
 
-Phase 1–3 已完成（Windows 本地 MVP、坚果云同步、记录与回顾）。0.8.0 是 Windows 学习计时；0.9.0 补 Windows 工作台、应用注册表、计划册、音频在座与显式结束原因（设计见 `DESIGN.md` §16）。安卓学习壳与双端同步顺延到 0.8.1。进度看 git log 与 `docs/`；`DESIGN.md` §12 记录仍未定的开放问题，§14 是设计变更记录。
+Phase 1–3 已完成（Windows 本地 MVP、坚果云同步、记录与回顾）。0.8.0 是 Windows 学习计时；0.9.0 补工作台、应用注册表、计划册、音频在座与显式结束原因；0.10.0 把工作台改成 React 外壳（概览/时间/日历/工具箱/设置），本地数据加 `perch.db` 文档镜像，工具箱含待办、便签、提醒与番茄钟（顶栏胶囊 + 悬浮窗 + 托盘入口，设计见 `DESIGN.md` §16）。安卓学习壳与双端同步仍顺延。进度看 git log 与 `docs/`；`DESIGN.md` §12 记录仍未定的开放问题，§14 是设计变更记录。
