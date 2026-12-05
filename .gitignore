@@ -2,6 +2,14 @@
 workbench-ui/node_modules/
 src/workbench-app/index.html
 
+# 安卓：构建缓存与本地 SDK 路径不入库；APK 走 GitHub Releases
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.kotlin/
+*.apk
+
 # 构建产物与缓存
 target/
 **/gen/schemas/
@@ -25,3 +33,7 @@ spike/*.png
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# android 的 data 包是源码，不是本地数据目录（上面的 data/ 规则会误伤）
+!android/app/src/main/java/com/perch/app/data/
+!android/app/src/main/java/com/perch/app/data/**

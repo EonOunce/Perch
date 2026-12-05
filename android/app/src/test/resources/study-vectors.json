@@ -1,0 +1,154 @@
+{
+  "name": "学习计时",
+  "note": "DESIGN §15 的跨语言契约。只含输入与期望，不含平台类型。规则 id 是 FNV-1a 64 位内容哈希；英语总量按区间并集，分类小计各算各的；04:00 拆日；重叠 ≥1 分钟才进复核；合并按 id 取并集、同 id 看 updatedAt 再按设备 id，平局看内容，保证两端对称。",
+  "normalizeApp": [
+    { "input": "C:\\Apps\\MOMO.EXE", "expect": "momo" },
+    { "input": "  Momo.exe ", "expect": "momo" },
+    { "input": "com.ss.android.ugc.aweme", "expect": "com.ss.android.ugc.aweme" }
+  ],
+  "ruleId": [
+    { "kind": "process", "pattern": "MOMO.exe", "expect": "r_f8e0e77d5f747330" },
+    { "kind": "title", "pattern": "制卡", "expect": "r_037e8413c49a6057" }
+  ],
+  "classify": [
+    {
+      "label": "ignore 压过具体应用",
+      "appKey": "momo",
+      "title": "墨墨 - 制卡",
+      "rules": [
+        { "id": "r_app", "match": { "kind": "process", "pattern": "momo" }, "category": "cards", "label": "墨墨", "updatedAt": "2026-12-04T08:00:00+08:00", "updatedBy": "pc" },
+        { "id": "r_ignore", "match": { "kind": "process", "pattern": "momo" }, "category": "ignore", "label": "不算", "updatedAt": "2026-12-04T09:00:00+08:00", "updatedBy": "pc" }
+      ],
+      "expect": { "category": "ignore", "ruleId": "r_ignore" }
+    },
+    {
+      "label": "标题规则里较长的一条优先",
+      "appKey": "doubao",
+      "title": "课堂 背词 第 3 课",
+      "rules": [
+        { "id": "r_t1", "match": { "kind": "title", "pattern": "课堂" }, "category": "other", "label": "课堂", "updatedAt": "2026-12-04T08:00:00+08:00", "updatedBy": "pc" },
+        { "id": "r_t2", "match": { "kind": "title", "pattern": "课堂 背词" }, "category": "vocab", "label": "课堂背词", "updatedAt": "2026-12-04T08:00:00+08:00", "updatedBy": "pc" }
+      ],
+      "expect": { "category": "vocab", "ruleId": "r_t2" }
+    },
+    {
+      "label": "墓碑规则不命中",
+      "appKey": "momo",
+      "rules": [
+        { "id": "r_dead", "match": { "kind": "process", "pattern": "momo" }, "category": "cards", "label": "墨墨", "updatedAt": "2026-12-04T09:00:00+08:00", "updatedBy": "pc", "deletedAt": "2026-12-04T10:00:00+08:00" }
+      ],
+      "expect": null
+    }
+  ],
+  "split": [
+    {
+      "label": "跨 04:00 拆成两条",
+      "start": "2026-12-04T03:50:00+08:00",
+      "end": "2026-12-04T04:10:00+08:00",
+      "offsetSecs": 28800,
+      "expect": [
+        { "localDate": "2026-12-03", "start": "2026-12-04T03:50:00+08:00", "end": "2026-12-04T04:00:00+08:00" },
+        { "localDate": "2026-12-04", "start": "2026-12-04T04:00:00+08:00", "end": "2026-12-04T04:10:00+08:00" }
+      ]
+    },
+    {
+      "label": "同一段内不拆",
+      "start": "2026-12-04T19:00:00+08:00",
+      "end": "2026-12-04T19:40:00+08:00",
+      "offsetSecs": 28800,
+      "expect": [
+        { "localDate": "2026-12-04", "start": "2026-12-04T19:00:00+08:00", "end": "2026-12-04T19:40:00+08:00" }
+      ]
+    }
+  ],
+  "summary": [
+    {
+      "label": "两台设备与两个类别重叠，总量取并集、小计各算各的",
+      "date": "2026-12-04",
+      "goalMinutes": 180,
+      "sessions": [
+        { "id": "pc-1", "deviceId": "pc", "appKey": "momo", "category": "cards", "localDate": "2026-12-04", "startedAt": "2026-12-04T19:00:00+08:00", "endedAt": "2026-12-04T19:40:00+08:00", "source": "auto", "status": "counted", "createdAt": "2026-12-04T19:41:00+08:00", "updatedAt": "2026-12-04T19:41:00+08:00" },
+        { "id": "phone-1", "deviceId": "phone", "appKey": "shanbay", "category": "vocab", "localDate": "2026-12-04", "startedAt": "2026-12-04T19:20:00+08:00", "endedAt": "2026-12-04T19:50:00+08:00", "source": "auto", "status": "counted", "createdAt": "2026-12-04T19:51:00+08:00", "updatedAt": "2026-12-04T19:51:00+08:00" },
+        { "id": "pc-2", "deviceId": "pc", "appKey": "momo", "category": "cards", "localDate": "2026-12-04", "startedAt": "2026-12-04T20:00:00+08:00", "endedAt": "2026-12-04T20:10:00+08:00", "source": "auto", "status": "counted", "createdAt": "2026-12-04T20:11:00+08:00", "updatedAt": "2026-12-04T20:11:00+08:00" }
+      ],
+      "expect": {
+        "totalMinutes": 60,
+        "categories": [
+          { "category": "vocab", "minutes": 30 },
+          { "category": "cards", "minutes": 50 }
+        ],
+        "pendingReview": true
+      }
+    },
+    {
+      "label": "复核过的日子不再 pending；other 只留痕不计入目标",
+      "date": "2026-12-03",
+      "goalMinutes": 180,
+      "sessions": [
+        { "id": "a", "deviceId": "pc", "appKey": "class", "category": "other", "localDate": "2026-12-03", "startedAt": "2026-12-03T09:00:00+08:00", "endedAt": "2026-12-03T09:30:00+08:00", "source": "auto", "status": "counted", "createdAt": "2026-12-03T09:31:00+08:00", "updatedAt": "2026-12-03T09:31:00+08:00" },
+        { "id": "b", "deviceId": "phone", "appKey": "shanbay", "category": "vocab", "localDate": "2026-12-03", "startedAt": "2026-12-03T09:10:00+08:00", "endedAt": "2026-12-03T09:20:00+08:00", "source": "auto", "status": "counted", "createdAt": "2026-12-03T09:21:00+08:00", "updatedAt": "2026-12-03T09:21:00+08:00" }
+      ],
+      "dayReviews": [
+        { "localDate": "2026-12-03", "resolution": "union", "updatedAt": "2026-12-04T07:50:00+08:00", "updatedBy": "pc" }
+      ],
+      "expect": {
+        "totalMinutes": 10,
+        "categories": [
+          { "category": "vocab", "minutes": 10 },
+          { "category": "other", "minutes": 30 }
+        ],
+        "pendingReview": false
+      }
+    }
+  ],
+  "reviewDates": [
+    {
+      "label": "只报还没复核的重叠日，按日期倒序",
+      "before": "2026-12-05",
+      "sessions": [
+        { "id": "a", "deviceId": "pc", "appKey": "class", "category": "other", "localDate": "2026-12-03", "startedAt": "2026-12-03T09:00:00+08:00", "endedAt": "2026-12-03T09:30:00+08:00", "source": "auto", "status": "counted", "createdAt": "2026-12-03T09:31:00+08:00", "updatedAt": "2026-12-03T09:31:00+08:00" },
+        { "id": "b", "deviceId": "phone", "appKey": "shanbay", "category": "vocab", "localDate": "2026-12-03", "startedAt": "2026-12-03T09:10:00+08:00", "endedAt": "2026-12-03T09:20:00+08:00", "source": "auto", "status": "counted", "createdAt": "2026-12-03T09:21:00+08:00", "updatedAt": "2026-12-03T09:21:00+08:00" },
+        { "id": "c", "deviceId": "pc", "appKey": "class", "category": "other", "localDate": "2026-12-04", "startedAt": "2026-12-04T09:00:00+08:00", "endedAt": "2026-12-04T09:10:00+08:00", "source": "auto", "status": "counted", "createdAt": "2026-12-04T09:11:00+08:00", "updatedAt": "2026-12-04T09:11:00+08:00" },
+        { "id": "d", "deviceId": "phone", "appKey": "shanbay", "category": "vocab", "localDate": "2026-12-04", "startedAt": "2026-12-04T09:05:00+08:00", "endedAt": "2026-12-04T09:15:00+08:00", "source": "auto", "status": "counted", "createdAt": "2026-12-04T09:16:00+08:00", "updatedAt": "2026-12-04T09:16:00+08:00" }
+      ],
+      "dayReviews": [
+        { "localDate": "2026-12-04", "resolution": "custom", "updatedAt": "2026-12-05T07:50:00+08:00", "updatedBy": "pc" }
+      ],
+      "expect": ["2026-12-03"]
+    }
+  ],
+  "merge": [
+    {
+      "label": "并集 + 同 id 取较新 + 规则墓碑 + 目标 LWW",
+      "local": {
+        "deviceId": "pc",
+        "goalMinutes": 180,
+        "goalUpdatedAt": "2026-12-04T08:00:00+08:00",
+        "sessions": [
+          { "id": "same", "deviceId": "pc", "appKey": "momo", "category": "cards", "localDate": "2026-12-04", "startedAt": "2026-12-04T19:00:00+08:00", "endedAt": "2026-12-04T19:30:00+08:00", "source": "auto", "status": "counted", "createdAt": "2026-12-04T19:31:00+08:00", "updatedAt": "2026-12-04T19:31:00+08:00" },
+          { "id": "only-pc", "deviceId": "pc", "appKey": "momo", "category": "cards", "localDate": "2026-12-04", "startedAt": "2026-12-04T20:00:00+08:00", "endedAt": "2026-12-04T20:10:00+08:00", "source": "auto", "status": "counted", "createdAt": "2026-12-04T20:11:00+08:00", "updatedAt": "2026-12-04T20:11:00+08:00" }
+        ],
+        "rules": [
+          { "id": "r_dead", "match": { "kind": "process", "pattern": "momo" }, "category": "cards", "label": "墨墨", "updatedAt": "2026-12-04T09:00:00+08:00", "updatedBy": "pc", "deletedAt": "2026-12-04T09:00:00+08:00" }
+        ]
+      },
+      "remote": {
+        "deviceId": "phone",
+        "goalMinutes": 240,
+        "goalUpdatedAt": "2026-12-04T18:00:00+08:00",
+        "sessions": [
+          { "id": "same", "deviceId": "phone", "appKey": "momo", "category": "cards", "localDate": "2026-12-04", "startedAt": "2026-12-04T19:00:00+08:00", "endedAt": "2026-12-04T19:30:00+08:00", "source": "auto", "status": "counted", "createdAt": "2026-12-04T19:32:00+08:00", "updatedAt": "2026-12-04T19:32:00+08:00" },
+          { "id": "only-phone", "deviceId": "phone", "appKey": "shanbay", "category": "vocab", "localDate": "2026-12-04", "startedAt": "2026-12-04T19:20:00+08:00", "endedAt": "2026-12-04T19:40:00+08:00", "source": "auto", "status": "counted", "createdAt": "2026-12-04T19:41:00+08:00", "updatedAt": "2026-12-04T19:41:00+08:00" }
+        ],
+        "rules": []
+      },
+      "expect": {
+        "sessionIds": ["same", "only-phone", "only-pc"],
+        "sameWinner": "phone",
+        "goalMinutes": 240,
+        "ruleIds": ["r_dead"],
+        "liveRuleIds": []
+      }
+    }
+  ]
+}
