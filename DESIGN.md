@@ -464,7 +464,7 @@ Windows 本地目录（已定：`%LOCALAPPDATA%\Perch\`，见 §5.1）：
 
 ### 5.1 选型
 
-- Tauri 2 + Rust；前端纯 HTML/CSS/JS，无框架、无打包器。优先体积、启动速度和可维护性。
+- Tauri 2 + Rust。桌面卡片、快速记录窗与设置面板仍是纯 HTML/CSS/JS，无框架、无打包器；只有工作台（1280×776 主窗）从 0.10.0 起用独立的 React + Vite 工程 `workbench-ui/`，复用 PinTime 的 CSS 骨架并映射成栖迟配色。工作台构建结果 `src/workbench-app/` 入库，`cargo build` 不依赖 Node；改前端源码时才需要 Node + `npm run build`。其余页面不引入第二个框架。
 - WebView2 已安装（155.x）；目标 Windows 10/11 x64。
 - 已定：Tauri `identifier = com.perch.app`（发布前若改名需同步，见 §12 #2、#5）；业务数据单一文件 `%LOCALAPPDATA%\Perch\data.json`；V1 只做温暖浅色，不跟系统深色、不做深色主题（§8）。
 - Rust 负责：窗口与桌面层、文件存储、同步、DPAPI、托盘、全局快捷键、开机自启、通知。前端负责渲染与交互，经 Tauri commands/events 通信。
@@ -556,10 +556,20 @@ src-tauri/               # Tauri shell：窗口、桌面层、托盘、命令
     credential.rs        # 应用专用密码的 DPAPI 加封/解封（不出本机）
     webdav.rs            # ureq 版 Transport（schannel TLS 为唯一 TLS 栈）
     sync.rs              # 同步运行时：触发器、后台线程、SyncState 落盘、状态视图
-src/                     # 纯 HTML/CSS/JS，无打包器
+workbench-ui/            # 工作台 React + Vite 源码；PinTime CSS 在 src/vendor/
+  src/
+    App.tsx
+    pages/
+    lib/
+    vendor/              # 复用 CSS，已去掉原字体 @font-face
+  package.json
+src/                     # 卡片与快速记录：纯 HTML/CSS/JS，无打包器
   index.html
   app.js
   styles.css
+  workbench.html         # 只加载 workbench-app/ 的构建结果
+  workbench-app/         # Vite 产物（app.js / app.css），入库
+
 tests/vectors/           # 语言中立的 JSON 测试向量，Rust 与 Kotlin 共用
 mockup/                  # 一次性原型，不进入正式构建
 docs/                    # spike 结论、决策记录
@@ -843,7 +853,7 @@ docs/                    # spike 结论、决策记录
 - 每个功能点：说明要改的文件 → 实现 → 自测/自动化测试 → 手动验证核心路径 → commit → 汇报。
 - Rust 单元测试优先覆盖纯逻辑：04:00 日界、周归属、目标历史、统计口径、merge 纯函数、条件写入重试逻辑（用桩）。
 - 合并逻辑用共享 JSON 测试向量；同一组输入在 Windows 与 Android 端必须得到相同结果。
-- 不引入测试框架之外的大型依赖；前端无框架、无打包器；若必须新增依赖，先说明用途、体积、维护状态与替代方案。
+- 不引入测试框架之外的大型依赖；卡片侧前端无框架、无打包器。工作台的 React + Vite 只限 `workbench-ui/`，依赖只有 React、Vite 与 Phosphor 图标；若再新增依赖，先说明用途、体积、维护状态与替代方案。
 - 不对真实网络做自动测试；集成测试用本地 WebDAV 桩。
 - 密钥、个人数据、构建产物不进 Git；日志默认不记录正文与应用专用密码。
 - 不修改用户与本轮无关的文件；已获准的动作（安装工具链、删除空的 `daybook/`）做完就汇报，不留暗改。
@@ -1297,5 +1307,13 @@ docs/                    # spike 结论、决策记录
 4. 滚动到当天后半段再编辑，重绘后滚动位置不跳回顶部。
 5. 音频开：外放 10 分钟无输入不断；关：回到 5 分钟空闲。锁屏、睡眠后结束点与原因正确，醒来无补记。
 6. 8 小时上限分段，不跨段合并；结束原因在概览里是解释句，不是失败标记。
+
+### 16.6 0.10.0 工作台改版（进行中）
+
+- 触发：0.9.0 的四页工作台在信息密度、应用图标与计划拖拽手感上不够用。方向是改为与 PinTime 同形态的工作台：**左导航 + 顶部栏 + 内容区**，窗口 1280×776（最小 980×620），卡片仍留在桌面层。
+- 前端：`workbench-ui/` 独立 React + Vite；PinTime 的 CSS 骨架放进 `src/vendor/`，只把 `--ptw-*` 令牌映射成栖迟的暖纸配色（浅色 / 深色）。图标与文案重写，不复制 PinTime 的业务页面。构建结果 `src/workbench-app/` 入库，`cargo build` 不要求装 Node。
+- 数据：本地改用 SQLite 作为主存储；旧 JSON 首次启动迁移并保留备份。坚果云仍只同步**明文 JSON 快照**，不直接传 `.db`——`.db` 有 WAL、并发写与不可读的问题，冲突时无法合并。
+- 页面顺序：概览（已接）→ 时间线与日历 → 应用台账 → 工具箱（番茄钟、待办、提醒、便签）→ 设置；顶部栏、悬浮计时与托盘菜单在工具箱之后接入。
+- 每一步都在真实窗口验收；0.10.0 发布前补齐 DESIGN 的最终页面说明与 §14 变更记录。
 
 

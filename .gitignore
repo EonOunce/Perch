@@ -1,3 +1,7 @@
+# 工作台前端的依赖；构建结果 src/workbench-app 要入库，cargo 才不用 npm
+workbench-ui/node_modules/
+src/workbench-app/index.html
+
 # 构建产物与缓存
 target/
 **/gen/schemas/

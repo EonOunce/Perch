@@ -6,10 +6,10 @@
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 pub const LABEL: &str = "workbench";
-pub const WIDTH: f64 = 1080.0;
-pub const HEIGHT: f64 = 680.0;
-pub const MIN_WIDTH: f64 = 880.0;
-pub const MIN_HEIGHT: f64 = 600.0;
+pub const WIDTH: f64 = 1280.0;
+pub const HEIGHT: f64 = 776.0;
+pub const MIN_WIDTH: f64 = 980.0;
+pub const MIN_HEIGHT: f64 = 620.0;
 
 pub fn open(app: &AppHandle) {
     on_main(app, |app| {
@@ -97,10 +97,27 @@ mod tests {
     }
 
     #[test]
+    fn the_window_loads_the_built_react_bundle() {
+        let html = include_str!("../../src/workbench.html");
+        assert!(
+            html.contains("workbench-app/app.js"),
+            "工作台要加载 Vite 产物"
+        );
+        assert!(
+            html.contains("workbench-app/app.css"),
+            "样式也要走同一份产物"
+        );
+        assert!(html.contains("study-meta.js"), "类别文案仍由卡片侧共用");
+        let bundle =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/workbench-app/app.js");
+        assert!(bundle.exists(), "构建产物要入库，cargo 才能独立打包");
+    }
+
+    #[test]
     fn the_default_size_leaves_room_for_a_week_grid() {
         let (width, height, min_width, min_height) =
             std::hint::black_box((WIDTH, HEIGHT, MIN_WIDTH, MIN_HEIGHT));
-        assert!(width >= 1000.0 && height >= 640.0);
+        assert!(width >= 1200.0 && height >= 720.0);
         assert!(min_width <= width && min_height <= height);
     }
 }

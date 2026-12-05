@@ -24,7 +24,7 @@ Windows 桌面贴层生活记录卡片。`DESIGN.md` 是唯一的需求与设计
 - 口径只有一处来源。日界（04:00 `localDate`）、周归属、完成率、合并规则写在 `perch-core`，前端只渲染，不在 JS 里重算一份。
 - 跨语言测试用 `tests/vectors/*.json`：文件里只有输入与期望输出，不含任何平台类型。Rust 与未来的 Kotlin 都读同一组向量。
 - 手机端（Phase 4，未开始）走"窄原生"：Kotlin/Compose，**只追加**（记一条、设心情、确认昨晚、当天打卡），不做编辑/删除/归档/统计/标记管理。当前不做 UniFFI。若手机需要支持修改或删除，先把逻辑迁到 UniFFI，再加功能，不要在 Kotlin 里复制一份口径。
-- 不引入前端框架或打包器：`src/` 是纯 HTML/CSS/JS。新增依赖要先说明用途、体积、维护状态与替代方案。
+- 卡片与快速记录窗仍是纯 HTML/CSS/JS；只有工作台用 `workbench-ui/`（React + Vite，复用 PinTime CSS 骨架），产物在 `src/workbench-app/` 并入库，`cargo build` 不依赖 Node。新增依赖要先说明用途、体积、维护状态与替代方案。
 - 自动测试不碰真实网络；同步用本地 WebDAV 桩，坚果云真机验证只手工做。
 
 ## 验证要求
@@ -47,7 +47,12 @@ cargo test -p perch-core         # 只跑纯逻辑
 cargo run -p perch               # 起应用窗口（正式验证用）
 cargo clippy --all-targets       # 风格与陷阱
 cargo fmt --all                  # 提交前格式化
+
+# 只有改工作台源码时才需要（Node 24 + npm）
+cd workbench-ui && npm install && npm run build   # 产物写入 src/workbench-app/
 ```
+
+工作台构建结果入库，所以没装 Node 也能 `cargo build` 出完整应用；改过 `workbench-ui/` 后必须重新 build 再提交。
 
 数据文件：`%LOCALAPPDATA%\Perch\data.json`。本地设置（窗口位置、折叠状态、同步状态、提醒偏好）单独存，不同步。
 
