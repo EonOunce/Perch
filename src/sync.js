@@ -23,6 +23,8 @@ const syncWhen = (iso) => {
 function syncStatusText(view) {
   if (view.running) return '正在同步…';
   if (view.lastError) return view.lastError;
+  // 学习记录是另一份快照，单独失败时不能假装整轮同步都坏了。
+  if (view.studyError) return view.studyError;
   // 没配好时「还差什么」比排队状态要紧：清掉口令后那次排队其实什么都不会做。
   if (!view.hasPassword) return '还差应用专用密码。填好保存后就能同步。';
   if (!view.configured) return '还差坚果云账号或地址。填好保存后就能同步。';

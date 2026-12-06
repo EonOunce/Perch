@@ -69,6 +69,44 @@ impl Webdav {
     fn url(&self, path: &str) -> String {
         format!("{}/{}", self.base, path.trim_start_matches('/'))
     }
+
+    /// 前台轮询用：带 `If-None-Match` 的 GET，304 时一个字节正文都不下载。
+    pub fn fetch_conditional(
+        &self,
+        path: &str,
+        etag: Option<&str>,
+    ) -> Result<Conditional, NetError> {
+        let url = self.url(path);
+        let mut request = self
+            .agent
+            .get(&url)
+            .header("Authorization", self.auth.as_str());
+        if let Some(etag) = etag {
+            request = request.header("If-None-Match", etag);
+        }
+        match request.call() {
+            Ok(response) if response.status().as_u16() == 304 => {
+                probe_log::note(format!("[dav] GET {path} → 304（没有变化）"));
+                Ok(Conditional::NotModified)
+            }
+            Ok(response) => match read_remote(response)? {
+                Remote::Absent => Ok(Conditional::Missing),
+                Remote::Found { body, etag } => Ok(Conditional::Found { body, etag }),
+            },
+            Err(ureq::Error::StatusCode(404)) | Err(ureq::Error::StatusCode(409)) => {
+                Ok(Conditional::Missing)
+            }
+            Err(ureq::Error::StatusCode(code)) => Err(NetError::for_get(code)),
+            Err(error) => Err(net_error(error)),
+        }
+    }
+}
+
+/// 条件 GET 的三种结果：远端没有、没变化、或者拿到了新正文。
+pub enum Conditional {
+    Missing,
+    NotModified,
+    Found { body: String, etag: Option<String> },
 }
 
 /// Basic 认证的请求头值。账号里带冒号是 RFC 7617 不允许的，这里不检查——
@@ -324,11 +362,19 @@ mod stub {
         };
 
         match method.as_str() {
-            "GET" => match (&cloud.snapshot, &cloud.etag) {
-                (Some(body), etag) => respond(&mut stream, 200, etag.as_deref(), body),
-                _ if cloud.conflict_on_missing_get => respond(&mut stream, 409, None, ""),
-                _ => respond(&mut stream, 404, None, ""),
-            },
+            "GET" => {
+                if let (Some(body), Some(etag)) = (&cloud.snapshot, &cloud.etag) {
+                    if header("if-none-match").as_deref() == Some(etag.as_str()) {
+                        return respond(&mut stream, 304, Some(etag), "");
+                    }
+                    return respond(&mut stream, 200, Some(etag), body);
+                }
+                if cloud.conflict_on_missing_get {
+                    respond(&mut stream, 409, None, "")
+                } else {
+                    respond(&mut stream, 404, None, "")
+                }
+            }
             "MKCOL" => {
                 if cloud.collections.iter().any(|dir| dir == &path) {
                     respond(&mut stream, 405, None, "");
@@ -405,6 +451,7 @@ mod stub {
             200 => "OK",
             201 => "Created",
             204 => "No Content",
+            304 => "Not Modified",
             401 => "Unauthorized",
             404 => "Not Found",
             405 => "Method Not Allowed",
@@ -428,7 +475,7 @@ mod stub {
 #[cfg(test)]
 mod tests {
     use super::stub::Stub;
-    use super::Webdav;
+    use super::{Conditional, Webdav};
     use base64::Engine;
     use perch_core::merge::fingerprint;
     use perch_core::model::{CheckinStatus, Data, Note};
@@ -638,6 +685,44 @@ mod tests {
                 assert!(etag.is_some());
             }
             Remote::Absent => panic!("桩里明明有一份"),
+        }
+    }
+
+    /// 轮询靠条件 GET：ETag 没变时服务端回 304，正文一个字节都不下载。
+    #[test]
+    fn a_conditional_get_returns_not_modified_for_the_same_etag() {
+        let stub = Stub::start(auth_header());
+        let transport = client(&stub, PASSWORD);
+        match transport
+            .fetch_conditional("Perch/study.json", None)
+            .unwrap()
+        {
+            Conditional::Missing => {}
+            _ => panic!("远端还没有时应当是 Missing"),
+        }
+        transport
+            .store(
+                "Perch/study.json",
+                "{\"schemaVersion\":1}",
+                &Condition::Absent,
+            )
+            .unwrap();
+        let etag = stub.etag().unwrap();
+        assert!(matches!(
+            transport
+                .fetch_conditional("Perch/study.json", Some(&etag))
+                .unwrap(),
+            Conditional::NotModified
+        ));
+        match transport
+            .fetch_conditional("Perch/study.json", Some("\"STALE\""))
+            .unwrap()
+        {
+            Conditional::Found { body, etag: got } => {
+                assert_eq!(body, "{\"schemaVersion\":1}");
+                assert_eq!(got, Some(etag));
+            }
+            _ => panic!("ETag 不匹配时必须拿到新正文"),
         }
     }
 

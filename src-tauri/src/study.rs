@@ -16,9 +16,9 @@ use perch_core::date_boundary::{
     date_range, format_instant, local_date, parse_date, parse_instant, DAY_START_HOUR,
 };
 use perch_core::study::{
-    classify, day_summary, overlapping_ids, range_summary_with, review_dates, review_need,
-    session_minutes, split_at_boundary, AppMinutes, Category, DayReview, EndReason, Goal,
-    MatchKind, RangeSummary, ReviewResolution, Rule, Session, SessionFlag, SessionSource,
+    classify, day_summary, merge as merge_study, overlapping_ids, range_summary_with, review_dates,
+    review_need, session_minutes, split_at_boundary, AppMinutes, Category, DayReview, EndReason,
+    Goal, MatchKind, RangeSummary, ReviewResolution, Rule, Session, SessionFlag, SessionSource,
     SessionStatus, StudyData, LONG_SESSION_MS, SESSION_GAP_MS,
 };
 use perch_core::{Now, StorageError, StudyStore};
@@ -452,6 +452,34 @@ impl StudyState {
         }
         rt.close_auto(now.instant_ms, &now, EndReason::Quit);
         rt.checkpoint(now.instant_ms, true);
+    }
+
+    /// 同步用：拿一份当前快照。网络往返期间采集线程还会继续写，落回时再合并一次。
+    pub fn snapshot(&self) -> StudyData {
+        self.lock().data.clone()
+    }
+
+    pub fn read_only_reason(&self) -> Option<String> {
+        self.lock().read_only.clone()
+    }
+
+    /// 把远端快照并进来。先与「现在」的内存数据再合并一次，避免覆盖同步期间刚记下的会话。
+    pub fn apply_merged(&self, remote: &StudyData) -> Result<bool, String> {
+        let mut rt = self.lock();
+        if let Some(reason) = &rt.read_only {
+            return Err(reason.clone());
+        }
+        let merged = merge_study(&rt.data, remote);
+        let changed = merged != rt.data;
+        rt.data = StudyData {
+            device_id: rt.device_id.clone(),
+            ..merged
+        };
+        if changed {
+            let now = clock::now();
+            rt.persist(&now);
+        }
+        Ok(changed)
     }
 
     fn view(&self, prefs: Option<&Settings>) -> StudyView {
