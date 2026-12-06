@@ -1,7 +1,9 @@
 import { CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowSquareOut, CaretLeft, CaretRight } from '@phosphor-icons/react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
+import { ArrowSquareOut, CaretDown, CaretLeft, CaretRight, Devices } from '@phosphor-icons/react';
 import {
   AppRow,
+  DeviceView,
   LiveView,
   OverviewView,
   PlanBoard,
@@ -131,6 +133,10 @@ function appName(appKey: string, apps: Map<string, AppRow>): string {
   return apps.get(appKey)?.name || appKey;
 }
 
+function deviceLabel(id: string): string {
+  return `设备 ${id.slice(0, 8)}`;
+}
+
 interface Slice {
   key: string;
   value: number;
@@ -196,16 +202,45 @@ export default function Overview({ study, live, apps, plan, loading, onQuickReco
   const [view, setView] = useState<OverviewView | null>(null);
   const [reading, setReading] = useState(true);
   const [error, setError] = useState('');
+  const [devices, setDevices] = useState<DeviceView[]>([]);
+  const [deviceFilter, setDeviceFilter] = useState<string[] | null>(null);
+  const [deviceOpen, setDeviceOpen] = useState(false);
+  const [othersOpen, setOthersOpen] = useState(false);
+  const [hourHover, setHourHover] = useState<{ index: number; hour: number; minutes: number } | null>(null);
+  const [ringHover, setRingHover] = useState<{
+    kind: 'hour' | 'tag' | 'app';
+    label: string;
+    minutes: number;
+    x: number;
+    y: number;
+  } | null>(null);
   const touched = useRef(false);
 
   const range = useMemo(() => rangeOf(mode, anchor), [mode, anchor]);
   const names = useMemo(() => new Map(apps.map((app) => [app.appKey, app.name])), [apps]);
   const appMap = useMemo(() => new Map(apps.map((app) => [app.appKey, app])), [apps]);
+  const deviceKey = deviceFilter ? deviceFilter.join(',') : 'all';
+
+  useEffect(() => {
+    let alive = true;
+    invoke<DeviceView[]>('study_devices')
+      .then((list) => {
+        if (alive) setDevices(list);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [study]);
 
   useEffect(() => {
     let alive = true;
     setReading(true);
-    invoke<OverviewView>('study_overview', { from: range[0], to: range[1] })
+    invoke<OverviewView>('study_overview', {
+      from: range[0],
+      to: range[1],
+      devices: deviceFilter,
+    })
       .then((next) => {
         if (!alive) return;
         setView(next);
@@ -222,7 +257,7 @@ export default function Overview({ study, live, apps, plan, loading, onQuickReco
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [range[0], range[1], study]);
+  }, [range[0], range[1], deviceKey, study]);
 
   const summary = view?.summary;
   // 标题「应用使用时长」用全部计时的并集；目标进度单独用英语类别的并集。
@@ -231,20 +266,31 @@ export default function Overview({ study, live, apps, plan, loading, onQuickReco
   const goal = view?.goalMinutes ?? 0;
   const hourMinutes = summary?.hours ?? Array.from({ length: 24 }, () => 0);
   const hourMax = Math.max(1, ...hourMinutes);
-  const categorySum = summary ? summary.categories.reduce((sum, item) => sum + item.minutes, 0) : 0;
+  const dayStart = view?.dayStartHour ?? 4;
+  const hourOrder = Array.from({ length: 24 }, (_, index) => (dayStart + index) % 24);
   const appSum = summary ? summary.apps.reduce((sum, item) => sum + item.minutes, 0) : 0;
   const shareBase = Math.max(appSum, total, 1);
   const dayCount = summary?.days.length ?? 0;
   const average = dayCount > 0 ? Math.round(total / dayCount) : 0;
   const hasActivity = Math.max(total, appSum) > 0;
 
-  const categorySlices: Slice[] = summary
-    ? summary.categories.map((item) => ({
-        key: item.category,
-        value: item.minutes,
-        color: PS.color(item.category),
-      }))
+  const tagSlices: Slice[] = view
+    ? [
+        ...view.tags.map((item) => ({
+          key: `tag:${item.tagId}`,
+          value: item.minutes,
+          color: item.color,
+        })),
+        ...(view.untaggedMinutes > 0
+          ? [{ key: 'untagged', value: view.untaggedMinutes, color: 'rgb(var(--ptw-muted-2))' }]
+          : []),
+      ]
     : [];
+  const tagLabel = (key: string) =>
+    key === 'untagged' ? '未标记' : (view?.tags.find((item) => `tag:${item.tagId}` === key)?.name ?? key);
+  const tagTotal = tagSlices.reduce((sum, item) => sum + item.value, 0);
+  const focus = view?.focus ?? { minutes: 0, apps: [] };
+  const focusMax = Math.max(1, ...focus.apps.map((item) => item.minutes));
 
   const appSlices: Slice[] = summary
     ? summary.apps.map((item, index) => ({
@@ -254,7 +300,7 @@ export default function Overview({ study, live, apps, plan, loading, onQuickReco
       }))
     : [];
 
-  const categoryArcs = ringSlices(categorySlices, 79);
+  const tagArcs = ringSlices(tagSlices, 79);
   const appArcs = ringSlices(appSlices, 96);
   const innerRadius = 61;
   const innerCircumference = 2 * Math.PI * innerRadius;
@@ -275,6 +321,46 @@ export default function Overview({ study, live, apps, plan, loading, onQuickReco
         : '没有设英语目标，只记录总量。'
       : `日均 ${PS.minutes(average)} · 共 ${dayCount} 天`;
 
+  const hiddenKeys = new Set(apps.filter((app) => app.hidden).map((app) => app.appKey));
+  const visibleSessions = (study?.sessions ?? []).filter(
+    (session) =>
+      (!deviceFilter || deviceFilter.includes(session.deviceId)) && !hiddenKeys.has(session.appKey),
+  );
+  const localDevice = devices.find((item) => item.current);
+  const otherDevices = devices.filter((item) => !item.current);
+
+  function toggleDevice(id: string) {
+    setDeviceFilter((old) => {
+      const base = old ?? devices.map((item) => item.id);
+      const next = base.includes(id) ? base.filter((item) => item !== id) : [...base, id];
+      return next.length === 0 ? base : next;
+    });
+  }
+
+  function enableDeviceFilter() {
+    if (deviceFilter !== null) return;
+    const ids = localDevice ? [localDevice.id] : devices.map((item) => item.id);
+    setDeviceFilter(ids);
+  }
+
+  function showRing(
+    event: ReactPointerEvent<SVGCircleElement>,
+    kind: 'hour' | 'tag' | 'app',
+    label: string,
+    minutes: number,
+  ) {
+    const host = event.currentTarget.closest('.pw-rings') as HTMLElement | null;
+    if (!host) return;
+    const rect = host.getBoundingClientRect();
+    setRingHover({
+      kind,
+      label,
+      minutes,
+      x: event.clientX - rect.left,
+      y: event.clientY - rect.top,
+    });
+  }
+
   return (
     <div className="pw-stack">
       <section className="pw-ov-bar">
@@ -292,38 +378,127 @@ export default function Overview({ study, live, apps, plan, loading, onQuickReco
             </button>
           ))}
         </div>
-        <div className="pw-ov-nav">
-          <button
-            type="button"
-            aria-label="上一段"
-            onClick={() => {
-              touched.current = true;
-              setAnchor((value) => shiftAnchor(mode, value, -1));
-            }}
-          >
-            <CaretLeft size={15} />
-          </button>
-          <strong>{rangeLabel(mode, anchor)}</strong>
-          <button
-            type="button"
-            aria-label="下一段"
-            onClick={() => {
-              touched.current = true;
-              setAnchor((value) => shiftAnchor(mode, value, 1));
-            }}
-          >
-            <CaretRight size={15} />
-          </button>
-          <button
-            type="button"
-            className="pw-ov-today"
-            onClick={() => {
-              touched.current = false;
-              setAnchor(view?.today ?? todayKey());
-            }}
-          >
-            今天
-          </button>
+        <div className="pw-ov-side">
+          <div className="pw-devices">
+            <button
+              type="button"
+              className="pw-devices-btn"
+              aria-expanded={deviceOpen}
+              onClick={() => setDeviceOpen((open) => !open)}
+            >
+              <Devices size={15} />
+              <span>{deviceFilter ? `已选 ${deviceFilter.length} 台` : '全部设备'}</span>
+              <CaretDown size={12} />
+            </button>
+            {deviceOpen ? (
+              <>
+                <button
+                  type="button"
+                  className="pw-devices-backdrop"
+                  aria-label="关闭设备筛选"
+                  onClick={() => setDeviceOpen(false)}
+                />
+                <div className="pw-devices-pop" role="dialog" aria-label="设备筛选">
+                  <button
+                    type="button"
+                    className={`pw-devices-choice${deviceFilter === null ? ' is-on' : ''}`}
+                    onClick={() => setDeviceFilter(null)}
+                  >
+                    <span className="pw-radio" /> 全部设备
+                  </button>
+                  <button
+                    type="button"
+                    className={`pw-devices-choice${deviceFilter !== null ? ' is-on' : ''}`}
+                    onClick={enableDeviceFilter}
+                  >
+                    <span className="pw-radio" /> 仅查看以下设备
+                  </button>
+                  {deviceFilter !== null ? (
+                    <div className="pw-devices-list">
+                      {localDevice ? (
+                        <label className="pw-device-row">
+                          <input
+                            type="checkbox"
+                            checked={deviceFilter.includes(localDevice.id)}
+                            onChange={() => toggleDevice(localDevice.id)}
+                          />
+                          <span>本机</span>
+                        </label>
+                      ) : null}
+                      {otherDevices.length > 0 ? (
+                        <>
+                          <button
+                            type="button"
+                            className="pw-devices-others"
+                            onClick={() => setOthersOpen((open) => !open)}
+                          >
+                            <span>{othersOpen ? '收起其他设备' : `其他 ${otherDevices.length} 台`}</span>
+                            <CaretDown size={11} className={othersOpen ? 'rotate-180' : ''} />
+                          </button>
+                          {othersOpen
+                            ? otherDevices.map((device) => (
+                                <label className="pw-device-row" key={device.id} title={device.id}>
+                                  <input
+                                    type="checkbox"
+                                    checked={deviceFilter.includes(device.id)}
+                                    onChange={() => toggleDevice(device.id)}
+                                  />
+                                  <span>{deviceLabel(device.id)}</span>
+                                </label>
+                              ))
+                            : null}
+                        </>
+                      ) : (
+                        <p className="pw-devices-empty">其他 0 台</p>
+                      )}
+                    </div>
+                  ) : null}
+                  <footer className="pw-devices-foot">
+                    <span>
+                      {deviceFilter === null ? '所有设备的记录都算进来' : `只看 ${deviceFilter.length} 台设备`}
+                    </span>
+                    <button type="button" onClick={() => setDeviceOpen(false)}>
+                      完成
+                    </button>
+                  </footer>
+                </div>
+              </>
+            ) : null}
+          </div>
+
+          <div className="pw-ov-nav">
+            <button
+              type="button"
+              aria-label="上一段"
+              onClick={() => {
+                touched.current = true;
+                setAnchor((value) => shiftAnchor(mode, value, -1));
+              }}
+            >
+              <CaretLeft size={15} />
+            </button>
+            <strong>{rangeLabel(mode, anchor)}</strong>
+            <button
+              type="button"
+              aria-label="下一段"
+              onClick={() => {
+                touched.current = true;
+                setAnchor((value) => shiftAnchor(mode, value, 1));
+              }}
+            >
+              <CaretRight size={15} />
+            </button>
+            <button
+              type="button"
+              className="pw-ov-today"
+              onClick={() => {
+                touched.current = false;
+                setAnchor(view?.today ?? todayKey());
+              }}
+            >
+              今天
+            </button>
+          </div>
         </div>
       </section>
 
@@ -358,19 +533,43 @@ export default function Overview({ study, live, apps, plan, loading, onQuickReco
                 <span>0</span>
                 <span>{PS.minutes(hourMax)}</span>
               </div>
-              <div className="pw-hour-bars">
-                {hourMinutes.map((minutes, hour) => (
-                  <div
-                    className="pw-hour-col"
-                    key={hour}
-                    title={`${hour}:00 – ${hour + 1}:00 · ${PS.minutes(minutes)}`}
+              <div
+                className="pw-hour-bars"
+                key={`${mode}-${range[0]}`}
+                onMouseLeave={() => setHourHover(null)}
+              >
+                {hourOrder.map((hour, index) => {
+                  const minutes = hourMinutes[hour] ?? 0;
+                  return (
+                    <div
+                      className="pw-hour-col"
+                      key={hour}
+                      aria-label={`${hour}:00 – ${hour + 1}:00 · ${PS.minutes(minutes)}`}
+                      onMouseEnter={() => setHourHover({ index, hour, minutes })}
+                    >
+                      <i
+                        style={{
+                          height: `${minutes > 0 ? Math.max(5, (minutes / hourMax) * 100) : 2}%`,
+                          ['--i' as string]: index,
+                        }}
+                      />
+                    </div>
+                  );
+                })}
+                {hourHover ? (
+                  <span
+                    className="pw-hour-tip"
+                    style={{ left: `${((hourHover.index + 0.5) / 24) * 100}%` }}
                   >
-                    <i style={{ height: `${minutes > 0 ? Math.max(5, (minutes / hourMax) * 100) : 2}%` }} />
-                  </div>
-                ))}
+                    <strong>
+                      {pad(hourHover.hour)}:00 – {pad((hourHover.hour + 1) % 24)}:00
+                    </strong>
+                    <span>{hourHover.minutes > 0 ? PS.minutes(hourHover.minutes) : '没有记录'}</span>
+                  </span>
+                ) : null}
               </div>
               <div className="pw-hour-labels" aria-hidden="true">
-                {hourMinutes.map((_, hour) => (
+                {hourOrder.map((hour) => (
                   <span key={hour}>{hour}</span>
                 ))}
               </div>
@@ -437,11 +636,11 @@ export default function Overview({ study, live, apps, plan, loading, onQuickReco
                   <h2>今天的学习段</h2>
                   <p>按结束时刻看原因，重叠的会分开记。</p>
                 </div>
-                <span className="pw-count">{study?.sessions.length ?? 0} 段</span>
+                <span className="pw-count">{visibleSessions.length} 段</span>
               </header>
-              {study && study.sessions.length > 0 ? (
+              {visibleSessions.length > 0 ? (
                 <ul className="pw-sessions">
-                  {study.sessions.map((session) => (
+                  {visibleSessions.map((session) => (
                     <li key={session.id}>
                       <time>{PS.time(session.startedAt)}</time>
                       <div className="pw-session-name">
@@ -474,19 +673,22 @@ export default function Overview({ study, live, apps, plan, loading, onQuickReco
             <header className="pw-card-head">
               <div>
                 <h2>活动标签</h2>
-                <p>内环按小时，中环是分类占比，外环分应用。</p>
+                <p>内环按小时，中环是标签占比，外环分应用。</p>
               </div>
               <span className="pw-count">{PS.minutes(total)}</span>
             </header>
             <div className="pw-rings">
               <div className="pw-rings-figure">
                 <svg viewBox="0 0 240 240" role="img" aria-label="时间、分类与应用的三环分布">
-                  <g transform="rotate(-90 120 120)">
+                  <g className="pw-ring-rotate" key={`${mode}-${range[0]}`}>
                     <circle cx="120" cy="120" r={innerRadius} fill="none" stroke="rgb(var(--ptw-border) / 0.5)" strokeWidth="10" />
-                    {hourMinutes.map((minutes, hour) =>
-                      minutes > 0 ? (
+                    {hourOrder.map((hour, index) => {
+                      const minutes = hourMinutes[hour] ?? 0;
+                      if (minutes <= 0) return null;
+                      return (
                         <circle
                           key={hour}
+                          className="pw-ring-seg is-inner"
                           cx="120"
                           cy="120"
                           r={innerRadius}
@@ -494,39 +696,69 @@ export default function Overview({ study, live, apps, plan, loading, onQuickReco
                           stroke="rgb(var(--ptw-accent))"
                           strokeWidth="10"
                           strokeDasharray={`${Math.max(innerSegment - 2.4, 0.6)} ${innerCircumference - Math.max(innerSegment - 2.4, 0.6)}`}
-                          strokeDashoffset={-hour * innerSegment}
+                          strokeDashoffset={-index * innerSegment}
                           opacity={0.3 + 0.7 * (minutes / hourMax)}
+                          onPointerEnter={(event) =>
+                            showRing(
+                              event,
+                              'hour',
+                              `${pad(hour)}:00–${pad((hour + 1) % 24)}:00`,
+                              minutes,
+                            )
+                          }
+                          onPointerLeave={() => setRingHover(null)}
                         />
-                      ) : null,
-                    )}
+                      );
+                    })}
                     <circle cx="120" cy="120" r="79" fill="none" stroke="rgb(var(--ptw-border) / 0.5)" strokeWidth="9" />
-                    {categoryArcs.map((arc) => (
-                      <circle
-                        key={arc.key}
-                        cx="120"
-                        cy="120"
-                        r="79"
-                        fill="none"
-                        stroke={arc.color}
-                        strokeWidth="9"
-                        strokeDasharray={arc.dasharray}
-                        strokeDashoffset={arc.dashoffset}
-                      />
-                    ))}
+                    {tagArcs.map((arc) => {
+                      const slice = tagSlices.find((item) => item.key === arc.key);
+                      return (
+                        <circle
+                          key={arc.key}
+                          className="pw-ring-seg is-middle"
+                          cx="120"
+                          cy="120"
+                          r="79"
+                          fill="none"
+                          stroke={arc.color}
+                          strokeWidth="9"
+                          strokeDasharray={arc.dasharray}
+                          strokeDashoffset={arc.dashoffset}
+                          onPointerEnter={(event) =>
+                            showRing(event, 'tag', tagLabel(arc.key), slice?.value ?? 0)
+                          }
+                          onPointerLeave={() => setRingHover(null)}
+                        />
+                      );
+                    })}
                     <circle cx="120" cy="120" r="96" fill="none" stroke="rgb(var(--ptw-border) / 0.5)" strokeWidth="8" />
-                    {appArcs.map((arc) => (
-                      <circle
-                        key={arc.key}
-                        cx="120"
-                        cy="120"
-                        r="96"
-                        fill="none"
-                        stroke={arc.color}
-                        strokeWidth="8"
-                        strokeDasharray={arc.dasharray}
-                        strokeDashoffset={arc.dashoffset}
-                      />
-                    ))}
+                    {appArcs.map((arc) => {
+                      const slice = appSlices.find((item) => item.key === arc.key);
+                      return (
+                        <circle
+                          key={arc.key}
+                          className="pw-ring-seg is-outer"
+                          cx="120"
+                          cy="120"
+                          r="96"
+                          fill="none"
+                          stroke={arc.color}
+                          strokeWidth="8"
+                          strokeDasharray={arc.dasharray}
+                          strokeDashoffset={arc.dashoffset}
+                          onPointerEnter={(event) =>
+                            showRing(
+                              event,
+                              'app',
+                              appName(arc.key, appMap),
+                              slice?.value ?? 0,
+                            )
+                          }
+                          onPointerLeave={() => setRingHover(null)}
+                        />
+                      );
+                    })}
                   </g>
                 </svg>
                 <div className="pw-rings-center">
@@ -534,6 +766,22 @@ export default function Overview({ study, live, apps, plan, loading, onQuickReco
                   <span>{mode === 'day' ? '今天' : '这段'}</span>
                 </div>
               </div>
+              {ringHover ? (
+                <span
+                  className="pw-ring-tip"
+                  style={{ left: ringHover.x, top: ringHover.y }}
+                >
+                  <small>
+                    {ringHover.kind === 'hour'
+                      ? '小时'
+                      : ringHover.kind === 'tag'
+                        ? '标签'
+                        : '应用'}
+                  </small>
+                  <strong>{ringHover.label}</strong>
+                  <span>{PS.minutes(ringHover.minutes)}</span>
+                </span>
+              ) : null}
               <ul className="pw-rings-key">
                 <li>
                   <i className="is-inner" />
@@ -542,8 +790,8 @@ export default function Overview({ study, live, apps, plan, loading, onQuickReco
                 </li>
                 <li>
                   <i className="is-middle" />
-                  <span>中环 · 分类</span>
-                  <small>{categorySlices.length} 类</small>
+                  <span>中环 · 标签</span>
+                  <small>{tagSlices.length} 个标签</small>
                 </li>
                 <li>
                   <i className="is-outer" />
@@ -552,15 +800,15 @@ export default function Overview({ study, live, apps, plan, loading, onQuickReco
                 </li>
               </ul>
             </div>
-            {categorySlices.length > 0 ? (
+            {tagSlices.length > 0 ? (
               <div className="pw-cats">
-                {categorySlices.map((item) => {
-                  const share = categorySum > 0 ? Math.round((item.value / categorySum) * 100) : 0;
+                {tagSlices.map((item) => {
+                  const share = tagTotal > 0 ? Math.round((item.value / tagTotal) * 100) : 0;
                   return (
-                    <div className="pw-cat" key={item.key}>
+                    <div className={`pw-cat${item.key === 'untagged' ? ' is-untagged' : ''}`} key={item.key}>
                       <div className="pw-cat-label">
                         <i style={{ background: item.color }} />
-                        <span>{PS.label(item.key)}</span>
+                        <span>{tagLabel(item.key)}</span>
                         <strong>{PS.minutes(item.value)}</strong>
                         <small>{share}%</small>
                       </div>
@@ -572,7 +820,56 @@ export default function Overview({ study, live, apps, plan, loading, onQuickReco
                 })}
               </div>
             ) : (
-              <p className="pw-empty">学一会儿，这里会按类别分开。</p>
+              <p className="pw-empty">学一会儿，这里会按标签分开。</p>
+            )}
+          </section>
+
+          <section className="pw-card">
+            <header className="pw-card-head">
+              <div>
+                <h2>专注应用</h2>
+                <p>只看你在设置里挑出来的应用，其他应用不算。</p>
+              </div>
+              <span className="pw-count">{PS.minutes(focus.minutes)}</span>
+            </header>
+            {focus.apps.length > 0 ? (
+              <ul className="pw-apps is-focus">
+                {focus.apps.map((item) => {
+                  const app = appMap.get(item.appKey);
+                  const name = appName(item.appKey, appMap);
+                  return (
+                    <li key={item.appKey}>
+                      <span className="pw-app-icon">
+                        <span>{name.slice(0, 1).toUpperCase()}</span>
+                        {app?.icon ? (
+                          <img
+                            src={app.icon}
+                            alt=""
+                            loading="lazy"
+                            onError={(event) => {
+                              event.currentTarget.style.display = 'none';
+                            }}
+                          />
+                        ) : null}
+                      </span>
+                      <div className="pw-app-body">
+                        <div className="pw-app-line">
+                          <strong>{name}</strong>
+                          <small>{PS.minutes(item.minutes)}</small>
+                        </div>
+                        <div className="pw-app-track">
+                          <i style={{ width: `${Math.max((item.minutes / focusMax) * 100, 2)}%` }} />
+                        </div>
+                      </div>
+                      <span className="pw-app-time">
+                        {Math.round((item.minutes / Math.max(focus.minutes, 1)) * 100)}%
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="pw-empty">还没有挑专注应用。去「设置 → 专注应用」选几个，这里就会单独算它们。</p>
             )}
           </section>
 

@@ -17,6 +17,7 @@
 //! - [`sync`]：一次同步的决策与 WebDAV 词汇（DESIGN §4），网络与磁盘由宿主注入
 //! - [`storage`]：`data.json` 原子写与滚动备份
 //! - [`study`]：学习计时的分类、按天拆分、并集与合并（DESIGN §15）
+//! - [`tags`]：活动标签的分组、应用归属、标签汇总与本地推荐（DESIGN §16）
 //! - [`plan`]：计划册的 04:00 轴、15 分钟吸附、并行排布与实际进度（DESIGN §16）
 //! - [`toolbox`]：待办、便签、提醒与番茄钟偏好的本地存储
 
@@ -37,6 +38,8 @@ pub mod storage;
 pub mod study;
 pub mod study_storage;
 pub mod sync;
+pub mod tags;
+pub mod tags_storage;
 pub mod toolbox;
 
 pub use edit::{add_habit, set_checkin, EditError, NewHabit, Now};
@@ -47,3 +50,4 @@ pub use plan_storage::PlanStore;
 pub use stats::{resolve_range, stats, Range, Stats};
 pub use storage::{StorageError, Store};
 pub use study_storage::StudyStore;
+pub use tags_storage::TagStore;

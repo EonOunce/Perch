@@ -787,6 +787,18 @@ pub struct PrefsView {
     pub theme: String,
     /// 有声音在放也算「人在」（§15.4）。
     pub study_audio_presence: bool,
+    /// 无操作多久算离开（秒，§16 追踪设置）。
+    pub study_idle_seconds: u32,
+    /// 概览小时图的显示起点（0–12，§16 偏好）。
+    pub study_day_start_hour: u32,
+    /// 专注应用（§16 专注应用）。
+    pub study_focus_apps: Vec<String>,
+    /// 隐藏应用（§16 隐藏应用）。
+    pub study_hidden_apps: Vec<String>,
+    /// 新建安排的默认提醒分钟；`-1` 表示不提醒（§16 通知与提醒）。
+    pub study_reminder_default_minutes: i32,
+    /// 早晨自动浮出（§2.3）。
+    pub morning_raise: bool,
 }
 
 #[tauri::command]
@@ -802,6 +814,12 @@ pub fn prefs_get(state: tauri::State<'_, SharedPrefs>) -> PrefsView {
                 about_hinted: settings.about_hinted,
                 theme: settings.theme.clone(),
                 study_audio_presence: settings.study_audio_presence,
+                study_idle_seconds: settings.study_idle_seconds,
+                study_day_start_hour: settings.study_day_start_hour,
+                study_focus_apps: settings.study_focus_apps.clone(),
+                study_hidden_apps: settings.study_hidden_apps.clone(),
+                study_reminder_default_minutes: settings.study_reminder_default_minutes,
+                morning_raise: settings.morning_raise,
             })
         })
         // 设置读不出来时按默认值画：折叠展开、长条摊开、不自启、还没问过、跟随系统。
@@ -813,11 +831,33 @@ pub fn prefs_get(state: tauri::State<'_, SharedPrefs>) -> PrefsView {
             about_hinted: false,
             theme: "auto".to_string(),
             study_audio_presence: true,
+            study_idle_seconds: 5 * 60,
+            study_day_start_hour: 4,
+            study_focus_apps: Vec::new(),
+            study_hidden_apps: Vec::new(),
+            study_reminder_default_minutes: -1,
+            morning_raise: true,
         })
 }
 
 fn is_known_theme(value: &str) -> bool {
     matches!(value, "auto" | "light" | "dark")
+}
+
+/// 应用键来自前台进程名：去空白、去重，限 64 个，别让一份设置无限长。
+fn clean_app_keys(list: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for key in list {
+        let key = key.trim().to_string();
+        if key.is_empty() || out.contains(&key) {
+            continue;
+        }
+        out.push(key);
+        if out.len() >= 64 {
+            break;
+        }
+    }
+    out
 }
 
 /// 只写传进来的那几项：折叠与长条收起各自记住，互不覆盖。
@@ -828,6 +868,12 @@ pub fn prefs_set(
     about_hinted: Option<bool>,
     theme: Option<String>,
     study_audio_presence: Option<bool>,
+    study_idle_seconds: Option<u32>,
+    study_day_start_hour: Option<u32>,
+    study_focus_apps: Option<Vec<String>>,
+    study_hidden_apps: Option<Vec<String>>,
+    study_reminder_default_minutes: Option<i32>,
+    morning_raise: Option<bool>,
     state: tauri::State<'_, SharedPrefs>,
 ) -> Result<(), String> {
     state.with(|prefs| {
@@ -848,6 +894,24 @@ pub fn prefs_set(
             }
             if let Some(value) = study_audio_presence {
                 settings.study_audio_presence = value;
+            }
+            if let Some(value) = study_idle_seconds {
+                settings.study_idle_seconds = value.clamp(60, 3600);
+            }
+            if let Some(value) = study_day_start_hour {
+                settings.study_day_start_hour = value.min(12);
+            }
+            if let Some(value) = study_focus_apps {
+                settings.study_focus_apps = clean_app_keys(value);
+            }
+            if let Some(value) = study_hidden_apps {
+                settings.study_hidden_apps = clean_app_keys(value);
+            }
+            if let Some(value) = study_reminder_default_minutes {
+                settings.study_reminder_default_minutes = value.clamp(-1, 1440);
+            }
+            if let Some(value) = morning_raise {
+                settings.morning_raise = value;
             }
         })
     })
@@ -1191,6 +1255,12 @@ mod tests {
             about_hinted: true,
             theme: "dark".to_string(),
             study_audio_presence: false,
+            study_idle_seconds: 300,
+            study_day_start_hour: 4,
+            study_focus_apps: Vec::new(),
+            study_hidden_apps: Vec::new(),
+            study_reminder_default_minutes: -1,
+            morning_raise: false,
         })
         .unwrap();
         assert_eq!(json["collapsed"], true);

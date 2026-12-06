@@ -460,7 +460,9 @@ mod tests {
         assert_eq!(weekdays[0], "2026-12-07");
         assert_eq!(weekdays[4], "2026-12-11");
         assert_eq!(weekdays[5], "2026-12-14");
-        assert!(weekdays.iter().all(|date| weekday_mon_first(date).unwrap() < 5));
+        assert!(weekdays
+            .iter()
+            .all(|date| weekday_mon_first(date).unwrap() < 5));
     }
 
     #[test]

@@ -176,7 +176,7 @@ export default function App() {
       refreshTimer.current = window.setTimeout(() => void refresh(true), 260);
     };
     let disposed = false;
-    for (const name of ['perch:study', 'perch:study-live', 'perch:apps', 'perch:plan']) {
+    for (const name of ['perch:study', 'perch:study-live', 'perch:apps', 'perch:plan', 'perch:tags']) {
       void listen(name, schedule).then((unlisten) => {
         if (disposed) unlisten();
         else cleanups.push(unlisten);
@@ -306,9 +306,22 @@ export default function App() {
               onChanged={() => void refresh(true)}
             />
           ) : null}
-          {page === 'calendar' ? <Calendar notify={notify} /> : null}
+          {page === 'calendar' ? (
+            <Calendar
+              notify={notify}
+              reminderDefault={prefs.studyReminderDefaultMinutes ?? -1}
+            />
+          ) : null}
           {page === 'settings' ? (
-            <Settings study={study} prefs={prefs} onSaved={() => void refresh(true)} notify={notify} />
+            <Settings
+              study={study}
+              prefs={prefs}
+              apps={apps}
+              theme={theme}
+              onTheme={chooseTheme}
+              onSaved={() => void refresh(true)}
+              notify={notify}
+            />
           ) : null}
           <div className={page === 'toolbox' ? 'pw-toolbox-host' : 'pw-toolbox-host is-hidden'}>
             <Toolbox notify={notify} />

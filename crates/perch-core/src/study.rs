@@ -493,10 +493,22 @@ pub struct DaySummary {
 
 /// 某一天的进度。`totalMinutes` 用并集，分类小计各算各的并集（DESIGN §15.5）。
 pub fn day_summary(data: &StudyData, date: &str) -> DaySummary {
+    day_summary_for(data, date, None, None)
+}
+
+/// 只看指定设备、并可排除隐藏应用的版本；两个筛选为 `None` 时不过滤。
+fn day_summary_for(
+    data: &StudyData,
+    date: &str,
+    devices: Option<&BTreeSet<String>>,
+    hidden: Option<&BTreeSet<String>>,
+) -> DaySummary {
     let sessions: Vec<&Session> = data
         .sessions
         .iter()
         .filter(|s| s.local_date == date)
+        .filter(|s| devices.is_none_or(|set| set.contains(&s.device_id)))
+        .filter(|s| hidden.is_none_or(|set| !set.contains(&s.app_key)))
         .collect();
 
     let mut intervals_by_category: BTreeMap<Category, Vec<(i64, i64)>> = BTreeMap::new();
@@ -573,6 +585,20 @@ pub fn range_summary(
     from: &str,
     to: &str,
     offset_secs: i32,
+    devices: Option<&BTreeSet<String>>,
+) -> RangeSummary {
+    range_summary_with(data, from, to, offset_secs, devices, None)
+}
+
+/// 在设备筛选之外再排除隐藏应用（DESIGN §16 设置 · 隐藏应用）：
+/// 隐藏的应用不进入概览、应用详情与统计。会话本身仍留在数据里，取消隐藏就回来。
+pub fn range_summary_with(
+    data: &StudyData,
+    from: &str,
+    to: &str,
+    offset_secs: i32,
+    devices: Option<&BTreeSet<String>>,
+    hidden: Option<&BTreeSet<String>>,
 ) -> RangeSummary {
     let dates = date_range(from, to).unwrap_or_default();
     let in_range: BTreeSet<&str> = dates.iter().map(String::as_str).collect();
@@ -581,6 +607,12 @@ pub fn range_summary(
     let mut hour_intervals: Vec<Vec<(i64, i64)>> = vec![Vec::new(); 24];
     for session in &data.sessions {
         if !in_range.contains(session.local_date.as_str()) || session.category == Category::Ignore {
+            continue;
+        }
+        if devices.is_some_and(|set| !set.contains(&session.device_id)) {
+            continue;
+        }
+        if hidden.is_some_and(|set| set.contains(&session.app_key)) {
             continue;
         }
         let Some(interval) = interval_of(session) else {
@@ -602,9 +634,12 @@ pub fn range_summary(
     let mut days = Vec::with_capacity(dates.len());
     let mut categories: BTreeMap<Category, i64> = BTreeMap::new();
     for date in &dates {
-        let day = day_summary(data, date);
+        let day = day_summary_for(data, date, devices, hidden);
         let activity = round_minutes(union_ms(
-            activity_intervals.get(date.as_str()).map(Vec::as_slice).unwrap_or(&[]),
+            activity_intervals
+                .get(date.as_str())
+                .map(Vec::as_slice)
+                .unwrap_or(&[]),
         ));
         total_minutes += day.total_minutes;
         activity_minutes += activity;
@@ -626,7 +661,11 @@ pub fn range_summary(
         })
         .filter(|app| app.minutes > 0)
         .collect();
-    apps.sort_by(|a, b| b.minutes.cmp(&a.minutes).then_with(|| a.app_key.cmp(&b.app_key)));
+    apps.sort_by(|a, b| {
+        b.minutes
+            .cmp(&a.minutes)
+            .then_with(|| a.app_key.cmp(&b.app_key))
+    });
 
     let categories = categories
         .into_iter()
@@ -1150,7 +1189,7 @@ mod tests {
                 SessionStatus::Counted,
             ),
         ];
-        let summary = range_summary(&data, "2026-12-05", "2026-12-06", 8 * 3600);
+        let summary = range_summary(&data, "2026-12-05", "2026-12-06", 8 * 3600, None);
         // 12-05 的目标类别并集 09:00–10:30 与 11:00–11:30 = 120 分钟；
         // 12-06 只有编程，不计目标。
         assert_eq!(summary.total_minutes, 120);
@@ -1182,6 +1221,41 @@ mod tests {
         assert_eq!(summary.hours[10], 30);
         assert_eq!(summary.hours[11], 30);
         assert_eq!(summary.hours.iter().sum::<i64>(), 180);
+
+        // 只看手机：并集只剩 09:30–10:30，应用与小时分布也跟着收窄。
+        let only_phone = BTreeSet::from(["phone".to_string()]);
+        let phone = range_summary(
+            &data,
+            "2026-12-05",
+            "2026-12-06",
+            8 * 3600,
+            Some(&only_phone),
+        );
+        assert_eq!(phone.total_minutes, 60);
+        assert_eq!(phone.activity_minutes, 60);
+        assert_eq!(phone.apps.len(), 1);
+        assert_eq!(phone.apps[0].app_key, "edge");
+        assert_eq!(phone.days[0].activity_minutes, 60);
+        assert_eq!(phone.days[1].activity_minutes, 0);
+        assert_eq!(phone.hours[9], 30);
+        assert_eq!(phone.hours[10], 30);
+        assert_eq!(phone.hours.iter().sum::<i64>(), 60);
+
+        // 隐藏 momo：它的计时从目标、应用与小时分布里一起消失，数据本身不动。
+        let hidden = BTreeSet::from(["momo".to_string()]);
+        let without_momo = range_summary_with(
+            &data,
+            "2026-12-05",
+            "2026-12-06",
+            8 * 3600,
+            None,
+            Some(&hidden),
+        );
+        assert_eq!(without_momo.total_minutes, 60);
+        assert_eq!(without_momo.activity_minutes, 120);
+        assert!(without_momo.apps.iter().all(|app| app.app_key != "momo"));
+        assert_eq!(without_momo.hours[9], 30);
+        assert_eq!(without_momo.hours[11], 0);
     }
 
     #[test]

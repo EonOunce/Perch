@@ -57,6 +57,8 @@ pub struct AppRow {
     pub today_minutes: i64,
     pub window_minutes: i64,
     pub unknown: bool,
+    /// 在「隐藏应用」里：台账仍给出这一行，时间页自己决定不显示。
+    pub hidden: bool,
 }
 
 /// 开始采集前调用一次：读登记簿、起一个补元数据/图标的后台线程。
@@ -125,8 +127,18 @@ pub fn observe(app_key: &str, exe_path: Option<&str>) {
 
 /// 台账的数据形状：最近 7 天的应用，按分钟数排序。
 #[tauri::command]
-pub fn study_apps(state: tauri::State<'_, crate::study::StudyState>) -> Vec<AppRow> {
-    rows(&state)
+pub fn study_apps(
+    state: tauri::State<'_, crate::study::StudyState>,
+    prefs: tauri::State<'_, crate::store::SharedPrefs>,
+) -> Vec<AppRow> {
+    let hidden = prefs
+        .with(|prefs| Ok(prefs.settings().study_hidden_apps.clone()))
+        .unwrap_or_default();
+    let mut rows = rows(&state);
+    for row in &mut rows {
+        row.hidden = hidden.iter().any(|key| key == &row.app_key);
+    }
+    rows
 }
 
 pub fn rows(state: &crate::study::StudyState) -> Vec<AppRow> {
@@ -156,6 +168,7 @@ pub fn rows(state: &crate::study::StudyState) -> Vec<AppRow> {
                     .and_then(|file| icon_data_url(&root, file))
                     .unwrap_or_default(),
                 unknown: category.is_none(),
+                hidden: false,
                 category,
                 today_minutes: today,
                 window_minutes: window,

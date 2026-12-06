@@ -7,7 +7,7 @@
 //! 隐私（§15.9）：只在内存里比较标题；落盘前丢掉标题，只留规范化进程名、类别与起止时刻。
 //! 日志只写计数与失败原因。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -16,10 +16,10 @@ use perch_core::date_boundary::{
     date_range, format_instant, local_date, parse_date, parse_instant, DAY_START_HOUR,
 };
 use perch_core::study::{
-    classify, day_summary, overlapping_ids, range_summary, review_dates, review_need,
-    session_minutes, split_at_boundary, Category, DayReview, EndReason, Goal, MatchKind,
-    RangeSummary, ReviewResolution, Rule, Session, SessionFlag, SessionSource, SessionStatus,
-    StudyData, LONG_SESSION_MS, SESSION_GAP_MS,
+    classify, day_summary, overlapping_ids, range_summary_with, review_dates, review_need,
+    session_minutes, split_at_boundary, AppMinutes, Category, DayReview, EndReason, Goal,
+    MatchKind, RangeSummary, ReviewResolution, Rule, Session, SessionFlag, SessionSource,
+    SessionStatus, StudyData, LONG_SESSION_MS, SESSION_GAP_MS,
 };
 use perch_core::{Now, StorageError, StudyStore};
 use serde::{Deserialize, Serialize};
@@ -30,8 +30,9 @@ use crate::probe_log;
 use crate::store::{Settings, SharedPrefs};
 
 const LOCAL_FILE: &str = "study-local.json";
-/// 空闲到这个时长就结束当前 session（§15.4），结束点取最后一次输入。
-const IDLE_STOP_MS: u64 = 5 * 60_000;
+/// 空闲判定的默认值；设置里可改（§16 追踪设置 · 离开判定）。
+#[cfg(test)]
+const DEFAULT_IDLE_STOP_MS: u64 = 5 * 60_000;
 /// 未完成片段每 30 秒落一次检查点；崩溃最多丢半分钟。
 const CHECKPOINT_MS: i64 = 30_000;
 /// 两次采样隔这么久，说明电脑睡过/合过盖；不把这段空白补进会话。
@@ -301,7 +302,7 @@ impl StudyState {
     }
 
     /// 采集一拍。返回数据是否变了（界面据此刷新）。
-    fn tick(&self, audio_enabled: bool) -> bool {
+    fn tick(&self, audio_enabled: bool, idle_stop_ms: u64) -> bool {
         let now = clock::now();
         let fg = foreground();
         if let Some(fg) = &fg {
@@ -309,17 +310,18 @@ impl StudyState {
         }
         let idle = idle_ms();
         let audio = audio_enabled && crate::audio::output_active();
-        self.advance_full(now, fg, idle, audio, is_locked())
+        self.advance_full_with(now, fg, idle, audio, is_locked(), idle_stop_ms)
     }
 
     /// 采集一拍的可测试版本：前台样本、空闲时长与在座信号都由调用方给。
-    /// 真实采集每 5 秒一拍，这里也把上一拍当成 5 秒前，只有 `advance_full` 才模拟睡眠空档。
+    /// 真实采集每 5 秒一拍，这里也把上一拍当成 5 秒前，只有 `advance_full_with` 才模拟睡眠空档。
     #[cfg(test)]
     fn advance(&self, now: Now, fg: Option<Foreground>, idle: u64) -> bool {
         self.lock().local.last_sample_ms = now.instant_ms - 5_000;
-        self.advance_full(now, fg, idle, false, false)
+        self.advance_full_with(now, fg, idle, false, false, DEFAULT_IDLE_STOP_MS)
     }
 
+    #[cfg(test)]
     fn advance_full(
         &self,
         now: Now,
@@ -327,6 +329,18 @@ impl StudyState {
         idle: u64,
         audio: bool,
         locked: bool,
+    ) -> bool {
+        self.advance_full_with(now, fg, idle, audio, locked, DEFAULT_IDLE_STOP_MS)
+    }
+
+    fn advance_full_with(
+        &self,
+        now: Now,
+        fg: Option<Foreground>,
+        idle: u64,
+        audio: bool,
+        locked: bool,
+        idle_stop_ms: u64,
     ) -> bool {
         let mut rt = self.lock();
         if rt.read_only.is_some() {
@@ -354,7 +368,7 @@ impl StudyState {
             rt.checkpoint(now.instant_ms, false);
             return changed;
         }
-        if now.instant_ms - rt.last_presence_ms >= IDLE_STOP_MS as i64 {
+        if now.instant_ms - rt.last_presence_ms >= idle_stop_ms as i64 {
             // 结束点取最后一次在座；如果它早于片段开头，片段自然归零被丢掉。
             let last_presence = rt.last_presence_ms;
             changed |= rt.close_auto(last_presence, &now, EndReason::Idle);
@@ -468,20 +482,67 @@ impl StudyState {
         f(&self.lock().data)
     }
 
-    /// 日/周/月/年概览；最多一年，只读。
-    pub(crate) fn overview(&self, from: &str, to: &str) -> Result<OverviewView, String> {
+    /// 日/周/月/年概览；最多一年，只读。`devices` 为空表示全部设备。
+    /// 隐藏应用不进入统计；标签中环与专注卡片也在这里一并算好，界面只负责画。
+    pub(crate) fn overview(
+        &self,
+        from: &str,
+        to: &str,
+        devices: Option<&[String]>,
+        hidden: Option<&BTreeSet<String>>,
+        focus: &BTreeSet<String>,
+        day_start_hour: u32,
+        tags: &crate::tags::TagState,
+    ) -> Result<OverviewView, String> {
         let dates = date_range(from, to).ok_or_else(|| "起止日期读不出来。".to_string())?;
         if dates.len() > 366 {
             return Err("一次最多看一年。".to_string());
         }
         let now = clock::now();
+        let filter = devices
+            .filter(|ids| !ids.is_empty())
+            .map(|ids| ids.iter().cloned().collect::<BTreeSet<_>>());
         let rt = self.lock();
+        let summary =
+            range_summary_with(&rt.data, from, to, now.offset_secs, filter.as_ref(), hidden);
+        let (tag_rows, untagged) = tags.tag_minutes(&summary.apps);
+        let focus_apps: Vec<AppMinutes> = summary
+            .apps
+            .iter()
+            .filter(|app| focus.contains(&app.app_key))
+            .cloned()
+            .collect();
         Ok(OverviewView {
             today: now.date(),
             goal_minutes: rt.data.goal.minutes,
-            summary: range_summary(&rt.data, from, to, now.offset_secs),
+            summary,
+            tags: tag_rows,
+            untagged_minutes: untagged,
+            focus: FocusView {
+                minutes: focus_apps.iter().map(|app| app.minutes).sum(),
+                apps: focus_apps,
+            },
+            day_start_hour,
             storage_error: rt.read_only.clone(),
         })
+    }
+
+    /// 概览设备筛选用的设备清单：本机总在第一位，其余按 id 排序。
+    pub(crate) fn device_ids(&self) -> Vec<String> {
+        let rt = self.lock();
+        let mut ids: BTreeSet<String> = rt
+            .data
+            .sessions
+            .iter()
+            .map(|s| s.device_id.clone())
+            .collect();
+        ids.insert(rt.device_id.clone());
+        let mut list: Vec<String> = ids.into_iter().collect();
+        if let Some(index) = list.iter().position(|id| *id == rt.device_id) {
+            let local = list.remove(index);
+            list.insert(0, local);
+        }
+        list
     }
 
     fn toggle_manual(
@@ -1334,7 +1395,28 @@ pub struct OverviewView {
     pub today: String,
     pub goal_minutes: i32,
     pub summary: RangeSummary,
+    /// 按活动标签汇总的中环；未归到标签的应用分钟单列。
+    pub tags: Vec<perch_core::tags::TagMinutes>,
+    pub untagged_minutes: i64,
+    /// 专注应用在所选范围内的时长；没设置时为空。
+    pub focus: FocusView,
+    /// 概览小时图的显示起点（0–12），只影响绘制顺序。
+    pub day_start_hour: u32,
     pub storage_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FocusView {
+    pub minutes: i64,
+    pub apps: Vec<AppMinutes>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceView {
+    pub id: String,
+    pub current: bool,
 }
 
 // ── 命令 ────────────────────────────────────────────────────────────────────
@@ -1352,9 +1434,37 @@ pub fn study_state(
 pub fn study_overview(
     from: String,
     to: String,
+    devices: Option<Vec<String>>,
     state: tauri::State<'_, StudyState>,
+    prefs: tauri::State<'_, SharedPrefs>,
+    tags: tauri::State<'_, crate::tags::TagState>,
 ) -> Result<OverviewView, String> {
-    state.overview(&from, &to)
+    let settings = settings_of(&prefs).unwrap_or_default();
+    let hidden: BTreeSet<String> = settings.study_hidden_apps.iter().cloned().collect();
+    let focus: BTreeSet<String> = settings.study_focus_apps.iter().cloned().collect();
+    state.overview(
+        &from,
+        &to,
+        devices.as_deref(),
+        (!hidden.is_empty()).then_some(&hidden),
+        &focus,
+        settings.study_day_start_hour,
+        &tags,
+    )
+}
+
+/// 概览的设备筛选：列出会话里出现过的设备；本机排在第一位。
+#[tauri::command]
+pub fn study_devices(state: tauri::State<'_, StudyState>) -> Vec<DeviceView> {
+    let current = state_device(&state);
+    state
+        .device_ids()
+        .into_iter()
+        .map(|id| DeviceView {
+            current: id == current,
+            id,
+        })
+        .collect()
 }
 
 /// 主对象行用：只读当前进行中的会话，不触发任何写入。
@@ -1586,11 +1696,17 @@ pub fn spawn(app: AppHandle) {
         loop {
             std::thread::sleep(std::time::Duration::from_secs(5));
             let state = app.state::<StudyState>();
-            let audio_enabled = app
+            let (audio_enabled, idle_seconds) = app
                 .state::<SharedPrefs>()
-                .with(|prefs| Ok(prefs.settings().study_audio_presence))
-                .unwrap_or(true);
-            if state.tick(audio_enabled) {
+                .with(|prefs| {
+                    let settings = prefs.settings();
+                    Ok((
+                        settings.study_audio_presence,
+                        settings.study_idle_seconds.clamp(60, 3600),
+                    ))
+                })
+                .unwrap_or((true, 300));
+            if state.tick(audio_enabled, u64::from(idle_seconds) * 1000) {
                 let _ = app.emit("perch:study", ());
             }
             let live = state.live();
@@ -2135,6 +2251,44 @@ mod tests {
         assert_eq!(session_minutes(&loaded.sessions[0]), 10);
         assert_eq!(loaded.sessions[0].end_reason, Some(EndReason::Idle));
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn idle_limit_is_configurable() {
+        // 同样 6 分钟没输入：默认 5 分钟算离开，设到 10 分钟则继续记。
+        for (limit_ms, expected_sessions) in [(DEFAULT_IDLE_STOP_MS, 1usize), (10 * 60_000, 0usize)]
+        {
+            let dir = scratch(&format!("idle-{limit_ms}"));
+            let state = StudyState::load(dir.clone(), "pc");
+            state.lock().data.rules.push(momo_rule());
+            let t0 = now_at(2026, 12, 4, 19, 0);
+            state.advance_full_with(t0, Some(fg("momo", None)), 0, false, false, limit_ms);
+            let t_mid = Now {
+                instant_ms: t0.instant_ms + 2 * 60_000,
+                ..t0
+            };
+            state.advance_full_with(t_mid, Some(fg("momo", None)), 0, false, false, limit_ms);
+            // 最后一拍到 t0+8 分钟，最后一次在座是 t0+2 分钟：静了 6 分钟。
+            let t1 = Now {
+                instant_ms: t0.instant_ms + 8 * 60_000,
+                ..t0
+            };
+            state.lock().local.last_sample_ms = t1.instant_ms - 5_000;
+            let changed = state.advance_full_with(
+                t1,
+                Some(fg("momo", None)),
+                8 * 60_000,
+                false,
+                false,
+                limit_ms,
+            );
+            assert_eq!(changed, expected_sessions == 1);
+            if expected_sessions == 1 {
+                let loaded = StudyStore::new(dir.clone()).load().unwrap();
+                assert_eq!(loaded.sessions.len(), 1, "静了 6 分钟应按 5 分钟上限收口");
+            }
+            let _ = fs::remove_dir_all(dir);
+        }
     }
 
     #[test]

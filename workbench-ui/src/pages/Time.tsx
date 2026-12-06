@@ -27,21 +27,30 @@ export default function Time({ study, apps, onChanged, notify }: TimeProps) {
   const [batchCategory, setBatchCategory] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const hiddenKeys = useMemo(
+    () => new Set(apps.filter((app) => app.hidden).map((app) => app.appKey)),
+    [apps],
+  );
   const sessions = useMemo(
-    () => [...(study?.sessions ?? [])].sort((a, b) => a.startedAt.localeCompare(b.startedAt)),
-    [study],
+    () =>
+      [...(study?.sessions ?? [])]
+        .filter((item) => !hiddenKeys.has(item.appKey))
+        .sort((a, b) => a.startedAt.localeCompare(b.startedAt)),
+    [study, hiddenKeys],
   );
   const longest = Math.max(1, ...sessions.map((item) => item.minutes));
 
+  const shownApps = useMemo(() => apps.filter((app) => !app.hidden), [apps]);
+
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return apps.filter((app) => {
+    return shownApps.filter((app) => {
       if (!needle) return true;
       return [app.name, app.publisher, app.appKey].some((text) =>
         String(text || '').toLowerCase().includes(needle),
       );
     });
-  }, [apps, query]);
+  }, [shownApps, query]);
 
   const allVisibleSelected = visible.length > 0 && visible.every((app) => selection.has(app.appKey));
 
@@ -112,7 +121,7 @@ export default function Time({ study, apps, onChanged, notify }: TimeProps) {
               <h2>应用台账</h2>
               <p>最近 7 天用过的应用，第一次见到会自己补图标与名字。</p>
             </div>
-            <span className="pw-count">{apps.length} 个</span>
+            <span className="pw-count">{shownApps.length} 个</span>
           </div>
 
           <div className="pw-ledger-tools">

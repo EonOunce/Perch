@@ -53,11 +53,57 @@ export interface RangeSummary {
   hours: number[];
 }
 
+export interface TagMinutes {
+  tagId: string;
+  name: string;
+  color: string;
+  minutes: number;
+}
+
+export interface FocusView {
+  minutes: number;
+  apps: AppMinutes[];
+}
+
 export interface OverviewView {
   today: string;
   goalMinutes: number;
   summary: RangeSummary;
+  tags: TagMinutes[];
+  untaggedMinutes: number;
+  focus: FocusView;
+  dayStartHour: number;
   storageError?: string | null;
+}
+
+export interface TagGroup {
+  id: string;
+  name: string;
+}
+
+export interface Tag {
+  id: string;
+  groupId: string;
+  name: string;
+  color: string;
+  apps: string[];
+}
+
+export interface TagView {
+  groups: TagGroup[];
+  tags: Tag[];
+  readOnly?: string | null;
+}
+
+export interface SuggestedTag {
+  name: string;
+  color: string;
+  apps: string[];
+}
+
+export interface DeviceView {
+  id: string;
+  current: boolean;
 }
 
 export interface LiveView {
@@ -77,6 +123,7 @@ export interface AppRow {
   todayMinutes: number;
   windowMinutes: number;
   unknown: boolean;
+  hidden: boolean;
 }
 
 export interface PlanBlock {
@@ -161,6 +208,13 @@ export interface ToolView {
 export interface Prefs {
   theme?: 'auto' | 'light' | 'dark';
   studyAudioPresence?: boolean;
+  studyIdleSeconds?: number;
+  studyDayStartHour?: number;
+  studyFocusApps?: string[];
+  studyHiddenApps?: string[];
+  studyReminderDefaultMinutes?: number;
+  morningRaise?: boolean;
+  autostart?: boolean;
 }
 
 interface StudyMeta {

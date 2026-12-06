@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type {
   FormEvent,
   KeyboardEvent as ReactKeyboardEvent,
@@ -10,7 +10,11 @@ import {
   ArrowRight,
   Bell,
   CalendarBlank,
+  CaretDown,
+  NotePencil,
   Plus,
+  Repeat,
+  Tag,
   Trash,
   X,
 } from '@phosphor-icons/react';
@@ -27,7 +31,7 @@ import {
 const HOURS = 24;
 const SNAP = 15;
 const HOUR_HEIGHT = 64;
-const SLOT_HEIGHT = HOUR_HEIGHT / 4;
+const CELL_HEIGHT = HOUR_HEIGHT / 2;
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 const REPEAT_OPTIONS = [
   { value: 'none', label: '不重复' },
@@ -50,6 +54,8 @@ type DragMode = 'move' | 'top' | 'bottom';
 
 interface CalendarProps {
   notify: (message: string, action?: { label: string; run: () => void }) => void;
+  /** 新建安排的默认提醒分钟；-1 表示不提醒。 */
+  reminderDefault: number;
 }
 
 interface Draft {
@@ -63,6 +69,7 @@ interface Draft {
   note: string;
   reminder: number | null;
   repeat: string;
+  anchor?: { x: number; y: number };
 }
 
 interface Preview {
@@ -203,7 +210,7 @@ function columnMinute(element: HTMLElement, clientY: number): number {
   return clamp(((clientY - rect.top) / HOUR_HEIGHT) * 60, 0, 1440);
 }
 
-export default function Calendar({ notify }: CalendarProps) {
+export default function Calendar({ notify, reminderDefault }: CalendarProps) {
   const [view, setView] = useState<View>('week');
   const [anchor, setAnchor] = useState<string>(guessToday);
   const [range, setRange] = useState<PlanRange | null>(null);
@@ -292,7 +299,12 @@ export default function Calendar({ notify }: CalendarProps) {
     setAnchor(today);
   }
 
-  function openCreate(date: string, start: number, end: number) {
+  function openCreate(
+    date: string,
+    start: number,
+    end: number,
+    anchor?: { x: number; y: number },
+  ) {
     const safeStart = clamp(Math.floor(start / SNAP) * SNAP, 0, 1425);
     const safeEnd = clamp(Math.max(safeStart + SNAP, Math.ceil(end / SNAP) * SNAP), safeStart + SNAP, 1440);
     setDraft({
@@ -304,12 +316,13 @@ export default function Calendar({ notify }: CalendarProps) {
       title: '',
       category: '',
       note: '',
-      reminder: null,
+      reminder: reminderDefault >= 0 ? reminderDefault : null,
       repeat: 'none',
+      anchor,
     });
   }
 
-  function openEdit(block: PlanBlock) {
+  function openEdit(block: PlanBlock, anchor?: { x: number; y: number }) {
     setDraft({
       mode: 'edit',
       id: block.id,
@@ -321,6 +334,7 @@ export default function Calendar({ notify }: CalendarProps) {
       note: block.note,
       reminder: block.reminderMinutes ?? null,
       repeat: 'none',
+      anchor,
     });
   }
 
@@ -435,9 +449,12 @@ export default function Calendar({ notify }: CalendarProps) {
     if (create.moved) {
       const minute = columnMinute(create.column, event.clientY);
       const { start, end } = snapBounds(create.anchor, minute);
-      openCreate(create.date, start, end);
+      openCreate(create.date, start, end, { x: event.clientX, y: event.clientY });
     } else {
-      openCreate(create.date, create.anchor, create.anchor + 30);
+      openCreate(create.date, create.anchor, create.anchor + 30, {
+        x: event.clientX,
+        y: event.clientY,
+      });
     }
   }
 
@@ -548,7 +565,7 @@ export default function Calendar({ notify }: CalendarProps) {
     setGhost(null);
     if (!block) return;
     if (!drag.moved || !target) {
-      openEdit(block);
+      openEdit(block, { x: event.clientX, y: event.clientY });
       return;
     }
     if (
@@ -556,7 +573,7 @@ export default function Calendar({ notify }: CalendarProps) {
       target.start === block.startMinute &&
       target.end === block.endMinute
     ) {
-      openEdit(block);
+      openEdit(block, { x: event.clientX, y: event.clientY });
       return;
     }
     invoke('plan_block_update', {
@@ -679,7 +696,7 @@ export default function Calendar({ notify }: CalendarProps) {
             setAnchor(date);
             setView('day');
           }}
-          onCreate={(date) => openCreate(date, 300, 330)}
+          onCreate={(date, at) => openCreate(date, 300, 330, at)}
           onEdit={openEdit}
         />
       ) : (
@@ -846,28 +863,38 @@ function DayColumn({
       }`}
       style={{
         height: HOURS * HOUR_HEIGHT,
-        ['--calendar-slot-height' as string]: `${SLOT_HEIGHT}px`,
       }}
     >
-      {Array.from({ length: HOURS * 4 }, (_, slot) => {
-        const start = slot * SNAP;
+      {Array.from({ length: HOURS * 2 }, (_, cell) => {
+        const start = cell * 30;
+        const hourLine = cell % 2 === 1;
         return (
-          <button
-            key={slot}
-            type="button"
-            tabIndex={-1}
-            aria-label={`${shortDate(date)} ${PS.clock(start)} 新建安排`}
-            onPointerDown={(event) => onSlotDown(event, date, start)}
-            onPointerMove={onSlotMove}
-            onPointerUp={onSlotUp}
-            onPointerCancel={onSlotCancel}
-            onLostPointerCapture={onSlotCancel}
-            className="block h-(--calendar-slot-height) w-full border-ptw-border/45 border-b text-left transition-colors duration-100 hover:bg-ptw-accent-soft/40"
-            style={{
-              touchAction: 'none',
-              borderBottomColor: slot % 2 === 1 ? 'rgb(var(--ptw-border))' : undefined,
-            }}
-          />
+          <div
+            key={cell}
+            className={`pw-cal-cell relative flex w-full flex-col border-ptw-border/60 border-b ${
+              hourLine ? 'is-hour' : ''
+            }`}
+            style={{ height: CELL_HEIGHT }}
+          >
+            {[0, 1].map((half) => {
+              const minute = start + half * SNAP;
+              return (
+                <button
+                  key={half}
+                  type="button"
+                  tabIndex={-1}
+                  aria-label={`${shortDate(date)} ${PS.clock(minute)} 新建安排`}
+                  onPointerDown={(event) => onSlotDown(event, date, minute)}
+                  onPointerMove={onSlotMove}
+                  onPointerUp={onSlotUp}
+                  onPointerCancel={onSlotCancel}
+                  onLostPointerCapture={onSlotCancel}
+                  className="pw-cal-half block flex-1 border-0 bg-transparent p-0 text-left"
+                  style={{ touchAction: 'none' }}
+                />
+              );
+            })}
+          </div>
         );
       })}
 
@@ -1013,8 +1040,8 @@ interface MonthViewProps {
   today: string;
   loading: boolean;
   onOpenDay: (date: string) => void;
-  onCreate: (date: string) => void;
-  onEdit: (block: PlanBlock) => void;
+  onCreate: (date: string, at?: { x: number; y: number }) => void;
+  onEdit: (block: PlanBlock, at?: { x: number; y: number }) => void;
 }
 
 function MonthView({ days, anchor, today, loading, onOpenDay, onCreate, onEdit }: MonthViewProps) {
@@ -1028,19 +1055,21 @@ function MonthView({ days, anchor, today, loading, onOpenDay, onCreate, onEdit }
           </div>
         ))}
       </div>
-      <div className="grid min-h-0 flex-1 auto-rows-fr grid-cols-7 overflow-auto">
+      <div className="pw-month-grid grid min-h-0 flex-1 grid-cols-7 overflow-auto">
         {days.map((day) => {
           const inMonth = dateParts(day.date).getMonth() === month;
           const isToday = day.date === today;
           return (
             <div
               key={day.date}
-              className={`group relative min-h-20 border-ptw-border border-r border-b p-1.5 ${
+              className={`group relative flex min-h-[7.5rem] flex-col overflow-hidden border-ptw-border border-r border-b p-1.5 ${
                 inMonth ? 'bg-ptw-surface' : 'bg-ptw-canvas/40'
               }`}
-              onClick={() => onCreate(day.date)}
+              onClick={(event) =>
+                onCreate(day.date, { x: event.clientX, y: event.clientY })
+              }
             >
-              <div className="flex items-center justify-between">
+              <div className="flex flex-none items-center justify-between">
                 <button
                   type="button"
                   onClick={(event) => {
@@ -1057,20 +1086,17 @@ function MonthView({ days, anchor, today, loading, onOpenDay, onCreate, onEdit }
                 >
                   {Number(day.date.slice(8, 10))}
                 </button>
-                {day.blocks.length > 3 ? (
-                  <span className="text-[10px] text-ptw-muted-2">+{day.blocks.length - 3}</span>
-                ) : null}
               </div>
-              <div className="mt-1 space-y-0.5">
+              <div className="mt-1 min-h-0 flex-1 space-y-0.5 overflow-hidden">
                 {day.blocks.slice(0, 3).map((block) => (
                   <button
                     key={block.id}
                     type="button"
                     onClick={(event) => {
                       event.stopPropagation();
-                      onEdit(block);
+                      onEdit(block, { x: event.clientX, y: event.clientY });
                     }}
-                    className="ptw-calendar-item ptw-calendar-bar flex w-full min-w-0 items-center gap-1 overflow-hidden rounded-ptw-sm border border-l-[3px] px-1 py-0.5 text-left text-[10px] leading-4"
+                    className="ptw-calendar-item ptw-calendar-bar flex h-[18px] w-full min-w-0 shrink-0 items-center gap-1 overflow-hidden rounded-ptw-sm border border-l-[3px] px-1 py-0 text-left text-[10px] leading-4"
                     style={{ ['--calendar-color' as string]: eventColor(block) }}
                   >
                     <span className="shrink-0 tabular-nums opacity-75">
@@ -1080,12 +1106,24 @@ function MonthView({ days, anchor, today, loading, onOpenDay, onCreate, onEdit }
                   </button>
                 ))}
               </div>
+              {day.blocks.length > 3 ? (
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onOpenDay(day.date);
+                  }}
+                  className="mt-0.5 flex-none text-left text-[10px] font-medium text-ptw-accent-ink hover:underline"
+                >
+                  还有 {day.blocks.length - 3} 项
+                </button>
+              ) : null}
               {day.blocks.length === 0 && inMonth && !loading ? (
                 <button
                   type="button"
                   onClick={(event) => {
                     event.stopPropagation();
-                    onCreate(day.date);
+                    onCreate(day.date, { x: event.clientX, y: event.clientY });
                   }}
                   className="pw-month-add absolute inset-1 items-center justify-center rounded-ptw-sm border border-ptw-border border-dashed text-[10px] text-ptw-muted-2"
                 >
@@ -1111,9 +1149,27 @@ interface PlanDialogProps {
 
 function PlanDialog({ draft, titleRef, onChange, onClose, onSubmit, onDelete }: PlanDialogProps) {
   const duration = Math.max(0, draft.end - draft.start);
-  const inputClass =
-    'h-9 w-full rounded-ptw-sm border border-ptw-border bg-ptw-surface px-3 text-sm text-ptw-fg focus:border-ptw-accent-ink focus:outline-none focus:ring-2 focus:ring-ptw-accent-ink/15';
-  const labelClass = 'mb-1 block text-xs font-medium text-ptw-text-2';
+  const popRef = useRef<HTMLFormElement | null>(null);
+  const [timeOpen, setTimeOpen] = useState(false);
+  const [noteOpen, setNoteOpen] = useState(Boolean(draft.note));
+  const [pos, setPos] = useState(() => ({
+    left: (draft.anchor?.x ?? window.innerWidth / 2) + 12,
+    top: (draft.anchor?.y ?? 140) + 10,
+  }));
+
+  useLayoutEffect(() => {
+    const element = popRef.current;
+    if (!element) return;
+    const rect = element.getBoundingClientRect();
+    const anchor = draft.anchor ?? { x: window.innerWidth / 2, y: 140 };
+    let left = anchor.x + 14;
+    if (left + rect.width > window.innerWidth - 8) left = anchor.x - rect.width - 14;
+    left = clamp(left, 8, Math.max(8, window.innerWidth - rect.width - 8));
+    let top = anchor.y + 10;
+    if (top + rect.height > window.innerHeight - 8) top = anchor.y - rect.height - 10;
+    top = clamp(top, 8, Math.max(8, window.innerHeight - rect.height - 8));
+    setPos({ left, top });
+  }, [draft.anchor, timeOpen, noteOpen]);
 
   function setStart(value: string) {
     const minute = clockMinute(value);
@@ -1130,103 +1186,108 @@ function PlanDialog({ draft, titleRef, onChange, onClose, onSubmit, onDelete }: 
 
   return (
     <div
-      className="pw-plan-scrim"
+      className="pw-plan-layer"
       onPointerDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div
+      <form
+        ref={popRef}
         role="dialog"
-        aria-modal="true"
+        aria-modal="false"
         aria-label={draft.mode === 'create' ? '新建安排' : '编辑安排'}
-        className="pw-plan-dialog"
+        className="pw-plan-pop"
+        style={{ left: pos.left, top: pos.top }}
+        onSubmit={onSubmit}
+        onPointerDown={(event) => event.stopPropagation()}
       >
-        <header className="flex items-center justify-between border-ptw-border border-b px-4 py-3">
-          <div>
-            <h2 className="text-sm font-semibold text-ptw-fg">
-              {draft.mode === 'create' ? '新建安排' : '编辑安排'}
-            </h2>
-            <p className="mt-0.5 text-[11px] text-ptw-muted-2">
-              {shortDate(draft.date)} {weekdayLong(draft.date)} · {PS.clock(draft.start)}–
-              {PS.clock(draft.end % 1440)} · {PS.minutes(duration)}
-            </p>
-          </div>
+        <div className="pw-plan-head">
+          <input
+            ref={titleRef}
+            value={draft.title}
+            onChange={(event) => onChange({ ...draft, title: event.target.value })}
+            placeholder="例如：画线稿"
+            maxLength={80}
+            className="pw-plan-title"
+          />
           <button
             type="button"
             aria-label="关闭"
             onClick={onClose}
-            className="flex size-8 items-center justify-center rounded-ptw-sm text-ptw-muted hover:bg-ptw-hover hover:text-ptw-fg"
+            className="pw-plan-x"
           >
-            <X size={16} />
+            <X size={15} />
           </button>
-        </header>
+        </div>
 
-        <form onSubmit={onSubmit} className="grid gap-3 px-4 py-4">
-          <label>
-            <span className={labelClass}>标题</span>
-            <input
-              ref={titleRef}
-              value={draft.title}
-              onChange={(event) => onChange({ ...draft, title: event.target.value })}
-              placeholder="例如：背 Unit 3"
-              maxLength={80}
-              className={inputClass}
-            />
-          </label>
+        <button
+          type="button"
+          className="pw-plan-when"
+          aria-expanded={timeOpen}
+          onClick={() => setTimeOpen((open) => !open)}
+        >
+          <CalendarBlank size={14} />
+          <span>
+            {shortDate(draft.date)} {weekdayLong(draft.date)}
+          </span>
+          <span className="pw-plan-when-time">
+            {PS.clock(draft.start)}–{PS.clock(draft.end % 1440)}
+          </span>
+          <span className="pw-plan-when-meta">{PS.minutes(duration)}</span>
+          <CaretDown size={12} className={timeOpen ? 'rotate-180' : ''} />
+        </button>
 
-          <div className="grid grid-cols-2 gap-3">
-            <label>
-              <span className={labelClass}>类别</span>
-              <select
-                value={draft.category}
-                onChange={(event) => onChange({ ...draft, category: event.target.value })}
-                className={inputClass}
-              >
-                <option value="">不指定</option>
-                {PS.cats.map((cat) => (
-                  <option key={cat.key} value={cat.key}>
-                    {cat.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span className={labelClass}>日期</span>
+        {timeOpen ? (
+          <div className="pw-plan-timegrid">
+            <label className="pw-plan-mini">
+              <span>日期</span>
               <input
                 type="date"
                 value={draft.date}
-                onChange={(event) => onChange({ ...draft, date: event.target.value })}
-                className={inputClass}
+                onChange={(event) => {
+                  if (event.target.value) onChange({ ...draft, date: event.target.value });
+                }}
               />
             </label>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <label>
-              <span className={labelClass}>开始</span>
+            <label className="pw-plan-mini">
+              <span>开始</span>
               <input
                 type="time"
                 step={900}
                 value={PS.clock(draft.start)}
                 onChange={(event) => setStart(event.target.value)}
-                className={inputClass}
               />
             </label>
-            <label>
-              <span className={labelClass}>结束</span>
+            <label className="pw-plan-mini">
+              <span>结束</span>
               <input
                 type="time"
                 step={900}
                 value={PS.clock(draft.end % 1440)}
                 onChange={(event) => setEnd(event.target.value)}
-                className={inputClass}
               />
             </label>
           </div>
+        ) : null}
 
-          <div className="grid grid-cols-2 gap-3">
-            <label>
-              <span className={labelClass}>提醒 · 工作台打开时</span>
+        <div className="pw-plan-fields">
+          <label className="pw-plan-row">
+            <Tag size={14} />
+            <select
+              value={draft.category}
+              onChange={(event) => onChange({ ...draft, category: event.target.value })}
+            >
+              <option value="">不指定类别</option>
+              {PS.cats.map((cat) => (
+                <option key={cat.key} value={cat.key}>
+                  {cat.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="pw-plan-duo">
+            <label className="pw-plan-row">
+              <Bell size={14} />
               <select
                 value={draft.reminder == null ? '' : String(draft.reminder)}
                 onChange={(event) =>
@@ -1235,22 +1296,20 @@ function PlanDialog({ draft, titleRef, onChange, onClose, onSubmit, onDelete }: 
                     reminder: event.target.value === '' ? null : Number(event.target.value),
                   })
                 }
-                className={inputClass}
               >
                 {REMINDER_OPTIONS.map((option) => (
                   <option key={option.value} value={option.value}>
-                    {option.label}
+                    {option.value === '' ? '不提醒' : option.label}
                   </option>
                 ))}
               </select>
             </label>
             {draft.mode === 'create' ? (
-              <label>
-                <span className={labelClass}>重复</span>
+              <label className="pw-plan-row">
+                <Repeat size={14} />
                 <select
                   value={draft.repeat}
                   onChange={(event) => onChange({ ...draft, repeat: event.target.value })}
-                  className={inputClass}
                 >
                   {REPEAT_OPTIONS.map((option) => (
                     <option key={option.value} value={option.value}>
@@ -1260,53 +1319,43 @@ function PlanDialog({ draft, titleRef, onChange, onClose, onSubmit, onDelete }: 
                 </select>
               </label>
             ) : (
-              <div className="flex items-end pb-2 text-[11px] text-ptw-muted-2">
-                已有安排单独编辑；要改重复请新建一条。
-              </div>
+              <span className="pw-plan-row pw-plan-hint">重复安排在新建时设置</span>
             )}
           </div>
+        </div>
 
-          <label>
-            <span className={labelClass}>备注</span>
-            <textarea
-              value={draft.note}
-              onChange={(event) => onChange({ ...draft, note: event.target.value })}
-              rows={3}
-              placeholder="写点什么，下次看到能想起来"
-              className="w-full resize-none rounded-ptw-sm border border-ptw-border bg-ptw-surface px-3 py-2 text-sm text-ptw-fg focus:border-ptw-accent-ink focus:outline-none focus:ring-2 focus:ring-ptw-accent-ink/15"
-            />
-          </label>
+        {noteOpen ? (
+          <textarea
+            value={draft.note}
+            onChange={(event) => onChange({ ...draft, note: event.target.value })}
+            rows={2}
+            placeholder="备注"
+            className="pw-plan-note"
+          />
+        ) : (
+          <button type="button" className="pw-plan-more" onClick={() => setNoteOpen(true)}>
+            <NotePencil size={14} /> 添加备注
+          </button>
+        )}
 
-          <footer className="mt-1 flex items-center justify-between gap-2">
-            <div>
-              {draft.mode === 'edit' ? (
-                <button
-                  type="button"
-                  onClick={onDelete}
-                  className="inline-flex h-8 items-center gap-1 rounded-ptw-sm px-2 text-xs text-ptw-danger-ink hover:bg-ptw-danger-soft"
-                >
-                  <Trash size={14} /> 删除
-                </button>
-              ) : null}
-            </div>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="h-8 rounded-ptw-sm border border-ptw-border px-3 text-sm text-ptw-text-2 hover:bg-ptw-hover"
-              >
-                取消
+        <footer className="pw-plan-foot">
+          <div>
+            {draft.mode === 'edit' ? (
+              <button type="button" onClick={onDelete} className="pw-plan-delete">
+                <Trash size={14} /> 删除
               </button>
-              <button
-                type="submit"
-                className="h-8 rounded-ptw-sm bg-ptw-accent px-3 text-sm font-medium text-ptw-accent-fg hover:bg-ptw-accent/90"
-              >
-                保存
-              </button>
-            </div>
-          </footer>
-        </form>
-      </div>
+            ) : null}
+          </div>
+          <div className="flex gap-2">
+            <button type="button" onClick={onClose} className="pw-plan-cancel">
+              取消
+            </button>
+            <button type="submit" className="pw-plan-save">
+              保存
+            </button>
+          </div>
+        </footer>
+      </form>
     </div>
   );
 }

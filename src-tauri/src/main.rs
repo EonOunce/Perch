@@ -26,6 +26,7 @@ mod store;
 mod study;
 mod study_keys;
 mod sync;
+mod tags;
 mod toolbox;
 mod webdav;
 mod workbench;
@@ -572,6 +573,7 @@ fn main() {
             quick::quick_save,
             study::study_state,
             study::study_overview,
+            study::study_devices,
             study::study_live,
             study::study_rule_set,
             study::study_rule_remove,
@@ -582,6 +584,9 @@ fn main() {
             study::study_longpress_set,
             study::study_apps_assign,
             apps::study_apps,
+            tags::tags_get,
+            tags::tags_save,
+            tags::tags_recommend,
             plan::plan_board,
             plan::plan_range,
             plan::plan_block_add,
@@ -661,6 +666,7 @@ fn main() {
                 apps::init(store::app_root()?, app.handle().clone());
                 app.manage(plan::PlanState::load(store::app_root()?));
                 app.manage(toolbox::ToolState::load(store::app_root()?));
+                app.manage(tags::TagState::load(store::app_root()?));
             }
             // 恢复面板选中的那份快照暂存在内存里，等用户二次确认才落盘（§4.7）。
             app.manage(restore::RestoreStage::default());

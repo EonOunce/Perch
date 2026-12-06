@@ -61,6 +61,17 @@ pub struct Settings {
     pub study_manual_category: String,
     /// 有声音在放也算「人在」，避免看视频/听课时被空闲停打断（§15.4）。默认开。
     pub study_audio_presence: bool,
+    /// 无操作多久算离开。默认 5 分钟；改这里不动已记录的会话（§16 追踪设置）。
+    pub study_idle_seconds: u32,
+    /// 每天开始时间的显示起点（0–12 点）。只调整概览小时图的顺序，
+    /// 记账仍按 04:00 日界（§16 偏好 · PinTime 的「视觉日界」）。
+    pub study_day_start_hour: u32,
+    /// 专注应用：只有这些应用的时长进概览的「专注时间」卡片（§16 专注应用）。
+    pub study_focus_apps: Vec<String>,
+    /// 隐藏应用：不进入概览、应用详情与统计；数据仍保留（§16 隐藏应用）。
+    pub study_hidden_apps: Vec<String>,
+    /// 新建安排默认提前多少分钟提醒；`-1` 表示不提醒（§16 通知与提醒）。
+    pub study_reminder_default_minutes: i32,
 }
 
 impl Default for Settings {
@@ -84,6 +95,11 @@ impl Default for Settings {
             study_longpress_hold_ms: 600,
             study_manual_category: "otherEnglish".to_string(),
             study_audio_presence: true,
+            study_idle_seconds: 5 * 60,
+            study_day_start_hour: 4,
+            study_focus_apps: Vec::new(),
+            study_hidden_apps: Vec::new(),
+            study_reminder_default_minutes: -1,
         }
     }
 }
