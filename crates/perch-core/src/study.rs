@@ -885,6 +885,20 @@ pub fn unknown_schema(data: &StudyData) -> bool {
     data.schema_version > STUDY_SCHEMA_VERSION
 }
 
+/// 只含业务内容的摘要，用来判断「合并后与远端是否一致」和「本地有没有新东西」。
+/// 排序后再序列化，存储顺序、`generatedAt` 与 `deviceId` 都不影响结果。
+pub fn fingerprint(data: &StudyData) -> String {
+    let mut sorted = data.clone();
+    sorted.generated_at = None;
+    sorted.device_id.clear();
+    sorted.rules.sort_by(|a, b| a.id.cmp(&b.id));
+    sorted.sessions.sort_by(|a, b| a.id.cmp(&b.id));
+    sorted
+        .day_reviews
+        .sort_by(|a, b| a.local_date.cmp(&b.local_date));
+    serde_json::to_string(&sorted).unwrap_or_default()
+}
+
 fn session_key(s: &Session) -> (i64, &str, i32, &str) {
     (
         parse_instant(&s.updated_at).unwrap_or(0),
@@ -1449,6 +1463,38 @@ mod tests {
         let mut data = StudyData::empty("pc");
         data.schema_version = STUDY_SCHEMA_VERSION + 1;
         assert!(unknown_schema(&data));
+    }
+
+    #[test]
+    fn fingerprint_ignores_order_device_and_generated_at() {
+        let mut a = StudyData::empty("pc");
+        a.sessions.push(session(
+            "s1",
+            "pc",
+            "momo",
+            Category::Cards,
+            "2026-12-04",
+            "2026-12-04T19:00:00+08:00",
+            "2026-12-04T19:40:00+08:00",
+            SessionStatus::Counted,
+        ));
+        a.sessions.push(session(
+            "s2",
+            "pc",
+            "shanbay",
+            Category::Vocab,
+            "2026-12-04",
+            "2026-12-04T20:00:00+08:00",
+            "2026-12-04T20:10:00+08:00",
+            SessionStatus::Counted,
+        ));
+        let mut b = a.clone();
+        b.generated_at = Some("2026-12-05T08:00:00+08:00".into());
+        b.device_id = "phone".into();
+        b.sessions.reverse();
+        assert_eq!(fingerprint(&a), fingerprint(&b));
+        b.sessions[0].counted_minutes = Some(5);
+        assert_ne!(fingerprint(&a), fingerprint(&b));
     }
 
     #[test]

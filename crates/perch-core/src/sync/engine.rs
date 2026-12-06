@@ -24,9 +24,11 @@ pub const MAX_RETRIES: u32 = 3;
 /// 数字只在这里出现一次，shell 与将来手机端都读它。
 pub const TRIGGER_GAP_MS: u64 = 120_000;
 
-/// §4.3 的运行期周期同步。设计写的是 10–15 分钟，这里取上限：
-/// 坚果云免费额度按 30 分钟 600 请求算（§4.6），宁可收敛慢一点也别撞额度。
-pub const PERIODIC_MS: u64 = 900_000;
+/// §4.3 的运行期周期同步。三端同时开着时用户要的是「几秒内看到」，
+/// 所以前台轮询取 10 秒；每次先发条件 GET，没有变化只花一个 304 请求。
+/// 坚果云免费额度按 30 分钟 600 请求算（§4.6），多台设备同时长时间前台时
+/// 会接近上限，撞上就按失败退避（1 → 5 → 15 分钟），不会无限敲门。
+pub const PERIODIC_MS: u64 = 10_000;
 
 /// §4.3 失败退避：1 → 5 → 15 分钟，之后一直是 15 分钟。成功或手动同步后回到正常节奏。
 pub fn backoff_ms(consecutive_failures: u32) -> u64 {
@@ -1288,7 +1290,6 @@ mod tests {
         paused.resume();
         assert!(!paused.auto_paused);
         assert_eq!(paused.consecutive_failures, 0, "改完设置就该能马上重试");
-        assert!(!paused.auto_due(NOW, NOW + backoff_ms(1) as i64));
         assert!(paused.auto_due(NOW, NOW + PERIODIC_MS as i64));
     }
 
