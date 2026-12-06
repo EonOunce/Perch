@@ -15,6 +15,13 @@ data class SyncUi(
     val note: String? = null,
 )
 
+/** 某一份远端文件的同步基线：上次看到的 ETag、上次对齐的内容摘要、是否因远端问题暂停。 */
+data class RemoteState(
+    val etag: String? = null,
+    val fingerprint: String? = null,
+    val paused: Boolean = false,
+)
+
 /** 全进程唯一的数据入口：界面与采集服务都从这里读写，避免两份内存状态打架。 */
 object Repo {
     private lateinit var store: JsonStore
@@ -211,6 +218,20 @@ object Repo {
         prefs.edit()
             .putString("sync_last_at", ui.lastAt)
             .putString("sync_last_error", ui.error)
+            .apply()
+    }
+
+    fun remoteState(key: String): RemoteState = RemoteState(
+        etag = prefs.getString("sync_${key}_etag", null),
+        fingerprint = prefs.getString("sync_${key}_fp", null),
+        paused = prefs.getBoolean("sync_${key}_paused", false),
+    )
+
+    fun setRemoteState(key: String, etag: String?, fingerprint: String?, paused: Boolean) {
+        prefs.edit()
+            .putString("sync_${key}_etag", etag)
+            .putString("sync_${key}_fp", fingerprint)
+            .putBoolean("sync_${key}_paused", paused)
             .apply()
     }
 

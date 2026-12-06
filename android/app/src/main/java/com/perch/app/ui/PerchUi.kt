@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,13 +48,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -92,6 +93,11 @@ import com.perch.app.data.sessionMinutes
 import com.perch.app.data.unknownApps
 import com.perch.app.service.TrackerService
 import com.perch.app.sync.SyncEngine
+import com.perch.app.sync.SyncWorker
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -133,19 +139,51 @@ fun PerchApp() {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var resumeTick by remember { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val scope = rememberCoroutineScope()
     DisposableEffect(lifecycle) {
+        var pollJob: Job? = null
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) resumeTick++
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> resumeTick++
+                Lifecycle.Event.ON_START -> {
+                    pollJob?.cancel()
+                    pollJob = scope.launch {
+                        var failures = 0
+                        while (isActive) {
+                            if (Repo.autoSync() && Repo.syncAccount().isNotBlank() && Repo.hasSyncPassword()) {
+                                SyncEngine.sync(context, force = false)
+                                failures = if (Repo.sync.value.error == null) {
+                                    0
+                                } else {
+                                    (failures + 1).coerceAtMost(3)
+                                }
+                            }
+                            // 失败按 1 → 5 → 15 分钟退避，跟 Windows 同一套；成功恢复 8 秒。
+                            delay(
+                                when (failures) {
+                                    0 -> 8_000L
+                                    1 -> 60_000L
+                                    2 -> 300_000L
+                                    else -> 900_000L
+                                },
+                            )
+                        }
+                    }
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    pollJob?.cancel()
+                    pollJob = null
+                }
+                else -> {}
+            }
         }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
-    }
-    val hasUsage = remember(resumeTick) { TrackerService.hasUsageAccess(context) }
-    LaunchedEffect(Unit) {
-        if (Repo.autoSync() && Repo.syncAccount().isNotBlank() && Repo.hasSyncPassword()) {
-            SyncEngine.syncNow(context)
+        onDispose {
+            pollJob?.cancel()
+            lifecycle.removeObserver(observer)
         }
     }
+    val hasUsage = remember(resumeTick) { TrackerService.hasUsageAccess(context) }
     Scaffold(
         containerColor = Paper,
         bottomBar = {
@@ -181,11 +219,16 @@ fun PerchApp() {
             }
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            when (tab) {
-                0 -> TodayScreen(perch)
-                1 -> StudyScreen(study, tracker, hasUsage)
-                else -> SettingsScreen(study, sync, hasUsage)
+        Box(
+            Modifier.fillMaxSize().padding(padding),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Box(Modifier.fillMaxSize().widthIn(max = 760.dp)) {
+                when (tab) {
+                    0 -> TodayScreen(perch)
+                    1 -> StudyScreen(study, tracker, hasUsage)
+                    else -> SettingsScreen(study, sync, hasUsage)
+                }
             }
         }
     }
@@ -644,6 +687,7 @@ private fun SettingsScreen(study: StudyData, sync: SyncUi, hasUsage: Boolean) {
                 Switch(checked = autoSync, onCheckedChange = {
                     autoSync = it
                     Repo.setAutoSync(it)
+                    if (it) SyncWorker.schedule(context) else SyncWorker.cancel(context)
                 })
             }
             TextButton(onClick = { openBatterySettings(context) }) {

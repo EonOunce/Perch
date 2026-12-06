@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.perch.app.data.Repo
 import com.perch.app.service.TrackerService
+import com.perch.app.sync.SyncWorker
 import com.perch.app.ui.PerchApp
 import com.perch.app.ui.PerchTheme
 
@@ -25,6 +26,7 @@ class MainActivity : ComponentActivity() {
         if (Repo.autoTrack() && TrackerService.hasUsageAccess(this)) {
             TrackerService.start(this)
         }
+        if (Repo.autoSync()) SyncWorker.schedule(this)
         setContent {
             PerchTheme { PerchApp() }
         }

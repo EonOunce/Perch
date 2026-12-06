@@ -1,5 +1,7 @@
 package com.perch.app
 
+import com.perch.app.sync.PreconditionFailedException
+import com.perch.app.sync.RemoteFetch
 import com.perch.app.sync.SyncException
 import com.perch.app.sync.WebDav
 import okhttp3.mockwebserver.MockResponse
@@ -57,10 +59,36 @@ class WebDavTest {
     }
 
     @Test
+    fun a_conditional_get_sends_the_etag_and_maps_304_to_not_modified() {
+        val dav = WebDav(server.url("/dav/").toString(), "a@b.c", "p")
+        server.enqueue(MockResponse().setResponseCode(304))
+        assertTrue(dav.fetchConditional("Perch/study.json", "\"V2\"") is RemoteFetch.NotModified)
+        assertEquals("\"V2\"", server.takeRequest().getHeader("If-None-Match"))
+
+        server.enqueue(MockResponse().setResponseCode(404))
+        assertTrue(dav.fetchConditional("Perch/study.json", null) is RemoteFetch.Missing)
+        assertNull(server.takeRequest().getHeader("If-None-Match"))
+
+        server.enqueue(
+            MockResponse().setResponseCode(200).setHeader("ETag", "\"V3\"").setBody("{}"),
+        )
+        val found = dav.fetchConditional("Perch/study.json", "\"V2\"")
+        assertTrue(found is RemoteFetch.Found)
+        assertEquals("\"V3\"", (found as RemoteFetch.Found).doc.etag)
+    }
+
+    @Test
+    fun store_returns_the_new_etag_from_the_server() {
+        val dav = WebDav(server.url("/dav/").toString(), "a@b.c", "p")
+        server.enqueue(MockResponse().setResponseCode(204).setHeader("ETag", "\"V9\""))
+        assertEquals("\"V9\"", dav.store("Perch/study.json", "{}", "\"V8\""))
+    }
+
+    @Test
     fun a_conflict_is_reported_and_not_retried_blindly() {
         val dav = WebDav(server.url("/dav/").toString(), "a@b.c", "p")
         server.enqueue(MockResponse().setResponseCode(412))
         val error = runCatching { dav.store("Perch/sync/perch.json", "{}", "\"V1\"") }.exceptionOrNull()
-        assertTrue(error is SyncException)
+        assertTrue(error is PreconditionFailedException)
     }
 }
